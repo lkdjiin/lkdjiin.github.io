@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="stylesheet" href="/assets/main.css">
+  <link rel="stylesheet" href="/assets/perldoc.css">
+  <link rel="stylesheet" href="/assets/tags.css"><link type="application/atom+xml" rel="alternate" href="http://lkdjiin.github.io/atom.xml" title="Xavier Nayrac" /></head>
+<body><header class="site-header" role="banner">
+
+  <div class="wrapper"><a class="site-title" rel="author" href="/">Xavier Nayrac</a><nav class="site-nav">
+        <input type="checkbox" id="nav-trigger" class="nav-trigger" />
+        <label for="nav-trigger">
+          <span class="menu-icon">
+            <svg viewBox="0 0 18 15" width="18px" height="15px">
+              <path d="M18,1.484c0,0.82-0.665,1.484-1.484,1.484H1.484C0.665,2.969,0,2.304,0,1.484l0,0C0,0.665,0.665,0,1.484,0 h15.032C17.335,0,18,0.665,18,1.484L18,1.484z M18,7.516C18,8.335,17.335,9,16.516,9H1.484C0.665,9,0,8.335,0,7.516l0,0 c0-0.82,0.665-1.484,1.484-1.484h15.032C17.335,6.031,18,6.696,18,7.516L18,7.516z M18,13.516C18,14.335,17.335,15,16.516,15H1.484 C0.665,15,0,14.335,0,13.516l0,0c0-0.82,0.665-1.483,1.484-1.483h15.032C17.335,12.031,18,12.695,18,13.516L18,13.516z"/>
+            </svg>
+          </span>
+        </label>
+
+        <div class="trigger"><a class="page-link" href="/blog/tags/">Tags</a><a class="page-link" href="/about/">À propos</a></div>
+      </nav></div>
+</header>
+<main class="page-content" aria-label="Content">
+      <div class="wrapper">
+        <article class="post h-entry" itemscope itemtype="http://schema.org/BlogPosting">
+
+  <header class="post-header">
+    <h1 class="post-title p-name" itemprop="name headline">L&#39;utilitaire make</h1>
+    <p class="post-meta">
+      <time class="dt-published" datetime="2026-11-27T06:00:00+01:00" itemprop="datePublished">
+        27 novembre 2026
+      </time>• <span class="post-tags"><a href="/blog/tags/blonk%21/">blonk!</a></span></p>
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    <p>Il est plus que temps d’automatiser l’assemblage, la compilation, le nettoyage,
+etc… Pour cela j’utiliserai ce que je connais : make.</p>
+
+<!-- more -->
+
+<h2 id="réorganisation-du-code">Réorganisation du code</h2>
+
+<p>Mais avant de se lancer dans la mise au point d’un Makefile, je profite du fait
+qu’il n’y aura pas de nouvelles fonctionnalités dans cette version pour
+mieux organiser les sources et la carte mémoire de BLONK!</p>
+
+<h3 id="létat-actuel">L’état actuel</h3>
+
+<p>Le programme <code class="language-plaintext highlighter-rouge">boot</code> (source <code class="language-plaintext highlighter-rouge">boot.nasm</code>) est chargé à l’adresse 0x7c00 par le BIOS, qui lance aussi son exécution.
+Ce code mesure 512 octets et ne pourra jamais être plus grand.</p>
+
+<p>Le programme <code class="language-plaintext highlighter-rouge">message</code> (source <code class="language-plaintext highlighter-rouge">message.nasm</code>) est chargé à l’adresse 0x9000 par
+<code class="language-plaintext highlighter-rouge">boot</code>, qui lance son exécution. Présent depuis quelque temps, il n’est là que
+pour l’exemple et n’est pas destiné à perdurer. L’adresse 0x9000 est celle qui a
+été choisie pour le kernel. Actuellement, si le programme <code class="language-plaintext highlighter-rouge">message</code> affiche un
+message, il passe surtout en mode protégé !</p>
+
+<h3 id="la-nouvelle-organisation">La nouvelle organisation</h3>
+
+<p><strong>boot : 0x7c00</strong></p>
+
+<p>Il charge le loader de kernel en 0x600. Purement 16 bits.</p>
+
+<p><strong>loader : 0x600</strong></p>
+
+<p>L’adresse 0x600 est la première libre, et permettra d’étendre ce programme sur
+plusieurs secteurs au besoin. Hybride 16/32 bits, il est responsable de :</p>
+
+<ol>
+  <li>Charger le kernel en 0x9000</li>
+  <li>Passer en mode protégé</li>
+  <li>Lancer le kernel</li>
+</ol>
+
+<p><strong>kernel : 0x9000</strong></p>
+
+<p>Pour quelques temps encore notre “kernel” se contente d’afficher le numéro de
+version. Il est purement 32 bits.</p>
+
+<p>Sur la clé USB :</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Secteur</th>
+      <th>Longueur</th>
+      <th>Fonction</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>1</td>
+      <td>Boot</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>1</td>
+      <td>Loader</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>1</td>
+      <td>Kernel</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="la-nouvelle-carte-mémoire">La nouvelle carte mémoire</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Début</th>
+      <th>Fin</th>
+      <th>Longueur</th>
+      <th>Fonction</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td> </td>
+      <td>0x8ffff</td>
+      <td> </td>
+      <td>Stack 32 bits</td>
+    </tr>
+    <tr>
+      <td>0x9000</td>
+      <td>0x9200</td>
+      <td>512 o</td>
+      <td>Kernel</td>
+    </tr>
+    <tr>
+      <td>0x7c00</td>
+      <td>0x7dff</td>
+      <td>512 o</td>
+      <td>Boot</td>
+    </tr>
+    <tr>
+      <td> </td>
+      <td>0x7bff</td>
+      <td> </td>
+      <td>Stack 16 bits</td>
+    </tr>
+    <tr>
+      <td>0x600</td>
+      <td>0x7ff</td>
+      <td>512 o</td>
+      <td>Chargeur de kernel</td>
+    </tr>
+    <tr>
+      <td>0x500</td>
+      <td>0x5ff</td>
+      <td>256 o</td>
+      <td>Données système</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="le-nouveau-code">Le nouveau code</h2>
+
+<h3 id="constantsnasm">constants.nasm</h3>
+
+<figure class="highlight"><pre><code class="language-nasm" data-lang="nasm"><span class="cp">%ifndef CONSTANTS_NASM
+%define CONSTANTS_NASM
+</span><span class="no">BOOT_DRIVE</span><span class="kd">     equ</span> <span class="mh">0x500</span>
+<span class="no">LOADER_ADDRESS</span><span class="kd"> equ</span> <span class="mh">0x600</span>
+<span class="no">BOOT_ADDRESS</span><span class="kd">   equ</span> <span class="mh">0x7c00</span>
+<span class="no">KERNEL_ADDRESS</span><span class="kd"> equ</span> <span class="mh">0x9000</span>
+<span class="no">STACK_TOP</span><span class="kd">      equ</span> <span class="mh">0x90000</span>
+<span class="no">VIDEO_RAM</span><span class="kd">      equ</span> <span class="mh">0xb8000</span>
+<span class="cp">%endif</span></code></pre></figure>
+
+<p>Chaque source inclut <code class="language-plaintext highlighter-rouge">constants.nasm</code> en tête : les constantes remplacent les
+nombres magiques et on les modifie à un seul endroit. <code class="language-plaintext highlighter-rouge">%ifndef</code> /
+<code class="language-plaintext highlighter-rouge">%define</code> / <code class="language-plaintext highlighter-rouge">%endif</code> évitent la double définition si le fichier est inclus deux
+fois.</p>
+
+<h3 id="bootnasm">boot.nasm</h3>
+
+<p><a href="https://github.com/lkdjiin/blonk/tree/v0.0.8">Voir le code complet.</a></p>
+
+<figure class="highlight"><pre><code class="language-nasm" data-lang="nasm"><span class="cp">%include "constants.nasm"</span></code></pre></figure>
+
+<p>Le travail de <code class="language-plaintext highlighter-rouge">boot</code> ne change pas, seule sa cible a bougé : il charge le loader
+en 0x600 au lieu du programme de message en 0x9000. Le reste est identique à ce qu’on sait déjà
+faire.</p>
+
+<h3 id="loadernasm">loader.nasm</h3>
+
+<p><a href="https://github.com/lkdjiin/blonk/tree/v0.0.8">Voir le code complet.</a></p>
+
+<p>Le 3ème secteur de la clé USB/disque dur est le “kernel”. C’est le rôle du
+loader de le charger :</p>
+
+<figure class="highlight"><pre><code class="language-nasm" data-lang="nasm"><span class="c1">; Réinitialisation du disque dur</span>
+<span class="nl">drive_reset:</span>
+  <span class="nf">mov</span> <span class="nb">ah</span><span class="p">,</span> <span class="mi">0</span>
+  <span class="nf">mov</span> <span class="nb">dl</span><span class="p">,</span> <span class="p">[</span><span class="nv">BOOT_DRIVE</span><span class="p">]</span>
+  <span class="nf">int</span> <span class="mh">0x13</span>
+  <span class="nf">jc</span> <span class="nv">drive_reset</span>
+<span class="c1">; Charger le kernel</span>
+<span class="c1">; Il est situé dans le troisième secteur du disque dur.</span>
+<span class="nf">mov</span> <span class="nb">ax</span><span class="p">,</span> <span class="nv">KERNEL_ADDRESS</span> <span class="o">/</span> <span class="mi">16</span>
+<span class="nf">mov</span> <span class="nb">es</span><span class="p">,</span> <span class="nb">ax</span>
+<span class="nf">xor</span> <span class="nb">bx</span><span class="p">,</span> <span class="nb">bx</span>
+<span class="nf">mov</span> <span class="nb">ah</span><span class="p">,</span> <span class="mh">0x02</span>
+<span class="nf">mov</span> <span class="nb">al</span><span class="p">,</span> <span class="mi">1</span>
+<span class="nf">mov</span> <span class="nb">ch</span><span class="p">,</span> <span class="mi">0</span>
+<span class="nf">mov</span> <span class="nb">cl</span><span class="p">,</span> <span class="mi">3</span>
+<span class="nf">mov</span> <span class="nb">dh</span><span class="p">,</span> <span class="mi">0</span>
+<span class="nf">mov</span> <span class="nb">dl</span><span class="p">,</span> <span class="p">[</span><span class="nv">BOOT_DRIVE</span><span class="p">]</span>
+<span class="nf">int</span> <span class="mh">0x13</span>
+<span class="nf">jc</span> <span class="nv">drive_reset</span></code></pre></figure>
+
+<p>Comme <code class="language-plaintext highlighter-rouge">boot</code>, le loader remet lui-même les segments et la pile à zéro dès le
+début. La suite est le passage en mode protégé, exactement comme dans
+<a href="/blog/2026/10/08/le-mode-protege/">l’article précédent</a>.</p>
+
+<h3 id="kernelnasm">kernel.nasm</h3>
+
+<p>Le kernel est maintenant entièrement dédié à lui-même : on initialise les
+registres nécessaires puis on affiche la version, exactement comme le faisait
+la fin du <code class="language-plaintext highlighter-rouge">message.nasm</code> de <a href="/blog/2026/10/08/le-mode-protege/">l’article précédent</a>.</p>
+
+<figure class="highlight"><pre><code class="language-nasm" data-lang="nasm"><span class="cp">%include "constants.nasm"
+</span>
+<span class="nf">org</span> <span class="nv">KERNEL_ADDRESS</span>
+<span class="nf">bits</span> <span class="mi">32</span>
+
+<span class="c1">; Afficher le numéro de version au centre de l'écran</span>
+<span class="nf">mov</span> <span class="nb">ebx</span><span class="p">,</span> <span class="nv">VIDEO_RAM</span> <span class="o">+</span> <span class="mh">0x72a</span>
+<span class="nf">mov</span> <span class="kt">byte</span> <span class="p">[</span><span class="nb">ebx</span><span class="p">],</span> <span class="s">'0'</span>
+<span class="nf">inc</span> <span class="nb">ebx</span>
+<span class="nf">inc</span> <span class="nb">ebx</span>
+<span class="nf">mov</span> <span class="kt">byte</span> <span class="p">[</span><span class="nb">ebx</span><span class="p">],</span> <span class="s">'0'</span>
+<span class="nf">inc</span> <span class="nb">ebx</span>
+<span class="nf">inc</span> <span class="nb">ebx</span>
+<span class="nf">mov</span> <span class="kt">byte</span> <span class="p">[</span><span class="nb">ebx</span><span class="p">],</span> <span class="s">'8'</span>
+
+<span class="nf">cli</span>
+<span class="nf">hlt</span>
+
+<span class="kd">times</span> <span class="mi">512</span><span class="o">-</span><span class="p">(</span><span class="kc">$</span><span class="o">-</span><span class="kc">$$</span><span class="p">)</span> <span class="nv">db</span> <span class="mi">0</span></code></pre></figure>
+
+<h2 id="make">Make</h2>
+
+<p><code class="language-plaintext highlighter-rouge">make</code> permettra d’automatiser la construction de l’image disque de BLONK!
+On écrit les règles de construction dans un fichier nommé <code class="language-plaintext highlighter-rouge">Makefile</code>.
+Tout d’abord je veux ranger le code dans des dossiers :</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>src
+├── boot
+│   ├── boot.nasm
+│   └── loader.nasm
+├── includes
+│   └── constants.nasm
+└── system
+    └── kernel.nasm
+</code></pre></div></div>
+
+<p>Je veux aussi que les fichiers provisoires soient placés dans un dossier <code class="language-plaintext highlighter-rouge">build/</code> et
+que l’image finale soit placée dans <code class="language-plaintext highlighter-rouge">release/</code>.</p>
+
+<figure class="highlight"><pre><code class="language-make" data-lang="make"><span class="nv">AS</span> <span class="o">=</span> nasm
+<span class="nv">AFLAGS</span> <span class="o">=</span> <span class="nt">-isrc</span>/includes/ <span class="nt">-f</span> bin
+<span class="nv">MKDIR</span> <span class="o">=</span> <span class="nb">mkdir</span> <span class="nt">-p</span>
+
+<span class="nv">PATHB</span> <span class="o">=</span> build/
+<span class="nv">PATHR</span> <span class="o">=</span> release/
+<span class="nv">BIN</span> <span class="o">=</span> <span class="p">$(</span>addprefix <span class="p">$(</span>PATHB<span class="p">)</span>,boot.o loader.o kernel.o<span class="p">)</span>
+<span class="nv">IMAGE</span> <span class="o">=</span> <span class="p">$(</span>PATHR<span class="p">)</span>blonk.image
+<span class="nv">RUN</span> <span class="o">=</span> qemu-system-i386
+<span class="nv">CLEANUP</span> <span class="o">=</span> <span class="nb">rm</span> <span class="nt">-f</span>
+
+<span class="nl">.PHONY</span><span class="o">:</span> <span class="nf">clean run</span>
+
+<span class="nl">all</span><span class="o">:</span> <span class="nf">$(BIN) $(IMAGE)</span>
+
+<span class="nl">$(PATHB)boot.o </span><span class="o">:</span> <span class="nf">src/boot/boot.nasm src/includes/constants.nasm | $(PATHB)</span>
+	<span class="p">$(</span>AS<span class="p">)</span> <span class="p">$(</span>AFLAGS<span class="p">)</span> <span class="nt">-o</span> <span class="nv">$@</span> <span class="nv">$&lt;</span>
+
+<span class="nl">$(PATHB)loader.o </span><span class="o">:</span> <span class="nf">src/boot/loader.nasm src/includes/constants.nasm | $(PATHB)</span>
+	<span class="p">$(</span>AS<span class="p">)</span> <span class="p">$(</span>AFLAGS<span class="p">)</span> <span class="nt">-o</span> <span class="nv">$@</span> <span class="nv">$&lt;</span>
+
+<span class="nl">$(PATHB)kernel.o </span><span class="o">:</span> <span class="nf">src/system/kernel.nasm src/includes/constants.nasm | $(PATHB)</span>
+	<span class="p">$(</span>AS<span class="p">)</span> <span class="p">$(</span>AFLAGS<span class="p">)</span> <span class="nt">-o</span> <span class="nv">$@</span> <span class="nv">$&lt;</span>
+
+<span class="nl">$(IMAGE)</span><span class="o">:</span> <span class="nf">$(BIN) | $(PATHR)</span>
+	<span class="nb">cat</span> <span class="p">$(</span>BIN<span class="p">)</span> <span class="o">&gt;</span> <span class="p">$(</span>IMAGE<span class="p">)</span>
+	<span class="p">@</span><span class="nb">echo</span> <span class="s2">" "</span>
+	<span class="p">@</span><span class="nb">ls</span> <span class="nt">-hog</span> <span class="nt">--time-style</span><span class="o">=</span>long-iso <span class="p">$(</span>IMAGE<span class="p">)</span> | <span class="nb">awk</span> <span class="s1">'{print "  ",$$NF,"*",$$3,"*",$$5}'</span>
+	<span class="p">@</span><span class="nb">echo</span> <span class="s2">" "</span>
+
+<span class="nl">$(PATHB) </span><span class="o">:</span>
+	<span class="p">$(</span>MKDIR<span class="p">)</span> <span class="p">$(</span>PATHB<span class="p">)</span>
+
+<span class="nl">$(PATHR) </span><span class="o">:</span>
+	<span class="p">$(</span>MKDIR<span class="p">)</span> <span class="p">$(</span>PATHR<span class="p">)</span>
+
+<span class="nl">run</span><span class="o">:</span> <span class="nf">$(IMAGE)</span>
+	<span class="p">$(</span>RUN<span class="p">)</span> <span class="nt">-hda</span> <span class="p">$(</span>IMAGE<span class="p">)</span>
+
+<span class="nl">clean </span><span class="o">:</span>
+	<span class="p">$(</span>CLEANUP<span class="p">)</span> <span class="p">$(</span>PATHB<span class="p">)</span><span class="k">*</span>.o
+	<span class="p">$(</span>CLEANUP<span class="p">)</span> <span class="p">$(</span>IMAGE<span class="p">)</span></code></pre></figure>
+
+<p>Le Makefile se compose de variables puis de règles. Les variables <code class="language-plaintext highlighter-rouge">AS</code>,
+<code class="language-plaintext highlighter-rouge">AFLAGS</code>, <code class="language-plaintext highlighter-rouge">PATHB</code>, … évitent de répéter la même chose partout ; <code class="language-plaintext highlighter-rouge">AFLAGS</code>
+contient <code class="language-plaintext highlighter-rouge">-isrc/includes/</code> (chemin de recherche des <code class="language-plaintext highlighter-rouge">%include</code>) et <code class="language-plaintext highlighter-rouge">-f bin</code>
+(binaire brut).</p>
+
+<p><code class="language-plaintext highlighter-rouge">all</code> est la cible par défaut : elle dépend des trois <code class="language-plaintext highlighter-rouge">.o</code> et de l’image.
+Chaque <code class="language-plaintext highlighter-rouge">.o</code> dépend de sa source, mais aussi de <code class="language-plaintext highlighter-rouge">constants.nasm</code> : sinon,
+modifier une constante ne relancerait pas la construction. Le <code class="language-plaintext highlighter-rouge">|</code> introduit
+une dépendance dite “ordre seul” : elle garantit que <code class="language-plaintext highlighter-rouge">build/</code> existe avant
+d’assembler, sans reconstruire le <code class="language-plaintext highlighter-rouge">.o</code> si le contenu du dossier change. C’est
+elle qui rend le Makefile fiable depuis un dossier propre ou en parallèle
+(<code class="language-plaintext highlighter-rouge">make -j</code>).</p>
+
+<p>L’image est la somme des trois <code class="language-plaintext highlighter-rouge">.o</code> dans l’ordre — un secteur de 512
+octets chacun, et l’ordre compte puisque c’est lui qui place les secteurs sur
+le disque. Le <code class="language-plaintext highlighter-rouge">@</code> devant une commande affiche son résultat mais pas la commande
+elle même.</p>
+
+<p><code class="language-plaintext highlighter-rouge">.PHONY</code> prévient make que <code class="language-plaintext highlighter-rouge">clean</code> et <code class="language-plaintext highlighter-rouge">run</code> ne sont pas
+des fichiers mais de simples commandes.</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">make</code> : construit l’image</li>
+  <li><code class="language-plaintext highlighter-rouge">make clean</code> : supprime l’image et les fichiers intermédiaires</li>
+  <li><code class="language-plaintext highlighter-rouge">make run</code> : lance l’image dans Qemu (la construit au besoin)</li>
+</ul>
+
+<h2 id="glossaire">Glossaire</h2>
+
+<p><strong>Makefile</strong> — Fichier contenant les règles pour make</p>
+
+<p><em>Une règle se compose d’une cible (le fichier à produire), de dépendances (les
+fichiers dont elle a besoin) et d’une recette (les commandes à exécuter).
+make compare les dates : si une dépendance
+est plus récente que la cible, la recette est relancée ; si elle est absente,
+make cherche une règle capable de la fabriquer.</em></p>
+
+<h2 id="références">Références</h2>
+
+<ul>
+  <li><a href="https://github.com/lkdjiin/blonk/tree/v0.0.8">Code complet de BLONK! v0.0.8</a></li>
+  <li><a href="https://www.gnu.org/software/make/manual/">Documentation GNU make</a></li>
+  <li><a href="https://fr.wikipedia.org/wiki/Make">Make (wikipédia)</a></li>
+</ul>
+
+<p><br /></p>
+<div style="text-align: center">/ / / / / / / / / /</div>
+<p><br /></p>
+
+<p><em>Cet article fait partie d’une série :</em></p>
+
+<ul>
+  <li>000 <a href="/blog/2026/08/24/blonk/">BLONK! un système d’exploitation éducatif</a></li>
+  <li>001 <a href="/blog/2026/08/27/secteur-de-boot-hello-world/">Secteur de boot : Hello, world!</a></li>
+  <li>002 <a href="/blog/2026/08/28/cle-usb-emulation-disquette-ou-disque-dur/">Clé USB, émulation disquette ou disque dur</a></li>
+  <li>003 <a href="/blog/2026/10/01/charger-un-secteur/">Charger un secteur</a></li>
+  <li>004 <a href="/blog/2026/10/02/inspecter-la-memoire-avec-qemu/">Inspecter la mémoire avec Qemu</a></li>
+  <li>005 <a href="/blog/2026/10/03/ecrire-dans-la-memoire-video-vga/">Écrire dans la mémoire vidéo VGA</a></li>
+  <li>006 <a href="/blog/2026/10/06/global-descriptor-table/">Global Descriptor Table</a></li>
+  <li>007 <a href="/blog/2026/10/08/le-mode-protege/">Le mode protégé</a></li>
+  <li>008 <a href="/blog/2026/11/27/l-utilitaire-make/">L’utilitaire make</a></li>
+</ul>
+
+
+  </div>
+
+  <br/>
+  <br/>
+  <div style="text-align: center">/ / / / / / / / / /</div>
+  <br/>
+  <br/>
+
+  <div style="text-align: center">
+    
+      <a href="/blog/2026/10/08/le-mode-protege/" title="Article précédent: Le mode protégé">&laquo; Le mode protégé</a> ---//---
+    
+    
+  </div>
+
+  <br/>
+  <br/><h2>Commentaires</h2>
+
+<p>
+<em>Pas encore trouvé de solution simple et non-invasive pour avoir des
+commentaires sur le blog. En attendant vous pouvez laisser votre commentaire
+et/ou engager une discussion sur </em>
+<a href="https://ruby.social/@lkdjiin">mastodon@lkdjiin</a>
+ou
+<a href="https://x.com/lkdjiin">twitter@lkdjiin</a>
+</p>
+<a class="u-url" href="/blog/2026/11/27/l-utilitaire-make/" hidden></a>
+</article>
+
+      </div>
+    </main><footer class="site-footer h-card">
+  <data class="u-url" href="/"></data>
+
+  <div class="wrapper">
+
+    <div>
+    <p class="rss-subscribe">s'abonner <a href="/atom.xml">via RSS</a></p>
+    </div>
+
+    <h2 class="footer-heading">Xavier Nayrac</h2>
+
+    <div class="footer-col-wrapper">
+      <div class="footer-col footer-col-1">
+        <ul class="contact-list">
+          <li class="p-name">
+            Copyright 2013 - 2026
+            </li><li><a class="u-email" href="mailto:"></a></li></ul>
+      </div>
+
+      <div class="footer-col footer-col-2"><ul class="social-media-list">
+
+  <li style="margin-bottom:10px;">
+    <a href="https://github.com/lkdjiin">
+      <img src="/images/github.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="https://ruby.social/@lkdjiin">
+      <img src="/images/mastodon.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="https://x.com/lkdjiin">
+      <img src="/images/twitter.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="/atom.xml">
+      <img src="/images/atom.png" />
+      <span class="username">RSS</span>
+    </a>
+  </li>
+</ul>
+</div>
+
+      <div class="footer-col footer-col-3">
+        <p>Dev accro au TDD, brasseur d&#39;appartement, musicien, maker, ex créateur d&#39;effets pour guitare, heureux utilisateur de Vim.</p>
+      </div>
+    </div>
+
+  </div>
+
+</footer>
+</body>
+
+</html>
