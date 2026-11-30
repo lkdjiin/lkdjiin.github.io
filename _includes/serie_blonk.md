@@ -13,3 +13,4 @@ _Cet article fait partie d'une série :_
 - 006 [Global Descriptor Table](/blog/2026/10/06/global-descriptor-table/)
 - 007 [Le mode protégé](/blog/2026/10/08/le-mode-protege/)
 - 008 [L'utilitaire make](/blog/2026/11/27/l-utilitaire-make/)
+- 009 [Le kernel en C](/blog/2026/11/30/le-kernel-en-c/)
