@@ -14,3 +14,4 @@ _Cet article fait partie d'une série :_
 - 007 [Le mode protégé](/blog/2026/10/08/le-mode-protege/)
 - 008 [L'utilitaire make](/blog/2026/11/27/l-utilitaire-make/)
 - 009 [Le kernel en C](/blog/2026/11/30/le-kernel-en-c/)
+- 010 [Un aperçu du format ELF](/blog/2026/12/01/un-apercu-du-format-elf/)
