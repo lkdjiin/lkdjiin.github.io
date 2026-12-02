@@ -1,0 +1,132 @@
+---
+layout: post
+title: "ReaScript 101"
+date: 2026-12-02 13:00
+comments: true
+tags: [ reascript, lua ]
+---
+
+J'ai décidé d'écrire quelques scripts ReaScript pour mon usage personnel. Si
+l'envie vous prend de faire pareil, voici de quoi vous mettre le pied à l'étrier.
+On va écrire un script pour _muter_ tous les _media items_ sélectionnés.
+Bien sûr, ce script n'est utile que pour montrer, très basiquement, comment on
+communique avec REAPER.
+
+Il existe déjà plusieurs bons tutoriels sur le sujet, mais tous ceux que j'ai
+vus partaient du principe qu'ils s'adressaient à des non-développeurs. Mes hypothèses sont différentes :
+
+- Vous avez une bonne expérience de la programmation
+- Vous avez une bonne expérience de REAPER
+- Vous ne connaissez peu, ou pas, le language Lua
+
+<!-- more -->
+
+## Emplacement et création du script
+
+Vous pouvez placer les fichiers où vous voulez, mais c'est toujours une bonne
+idée de les regrouper dans un endroit fait pour. Je mets mes scripts perso ici :
+
+    ~/.config/REAPER/Scripts/User/
+
+Pour créer un script, il y a deux solutions :
+
+1. Dans REAPER, vous ouvrez la liste des actions et vous cliquez sur le bouton
+   "New action...".
+2. En dehors de REAPER, dans votre éditeur préféré ; il vous faudra quand même
+   utiliser le bouton "New action..." (puis "Load ReaScript...") pour charger le script.
+
+## L'API de REAPER
+
+Pour que notre script Lua communique avec REAPER, et accessoirement lui fasse
+faire des choses utiles, il faut connaitre l'API. On la trouve ici :
+[ReaScript API](https://www.reaper.fm/sdk/reascript/reascripthelp.html)
+Attention, si vous êtes habitué aux belles documentations, confortables,
+accessibles, ça va vous faire un choc ;)
+
+On communique à l'aide de l'objet `reaper` (_qui n'est pas un objet mais on peut faire comme si pour l'instant_) : `reaper.FunctionFoobar(arg1, arg2, ...)`.
+
+Bref, c'est parti pour un premier script. Je crée le fichier `test.lua` :
+
+{% highlight lua %}
+-- Mute selected items
+local items_number = reaper.CountMediaItems(0)
+{% endhighlight %}
+
+La première ligne est un commentaire. Dans la seconde ligne, on demande à
+REAPER le nombre de _media items_ du projet courant (le numéro 0). On range ce
+nombre dans une variable locale.  En Lua les variables sont globales par
+défaut.
+
+## Affichage dans la console de ReaScript
+
+Comme dirait l'autre «[I am a puts debuggerer](https://tenderlovemaking.com/2016/02/05/i-am-a-puts-debuggerer/)».
+REAPER nous offre une console où nos scripts pourront afficher ce qu'ils veulent :
+
+{% highlight lua %}
+reaper.ShowConsoleMsg(items_number.."\n")
+{% endhighlight %}
+
+Il n'y a pas d'interpolation de chaînes de caractères en Lua. Mais on peut
+concaténer avec `..`. Attention ça ne fonctionne pas avec tout ; il faut parfois
+forcer le type string avec `tostring()`.
+
+On peut déjà lancer ce script. Ici dans un projet avec 9 _media items_ :
+
+{% img center /images/reascript-101-01.png %}
+
+## Le coeur du script : modification des media items
+
+{% highlight lua %}
+for i = 0, items_number - 1 do
+  local item = reaper.GetMediaItem(0, i)
+  if reaper.IsMediaItemSelected(item) then
+    reaper.SetMediaItemInfo_Value(item, "B_MUTE", 1)
+  end
+end
+{% endhighlight %}
+
+On boucle sur le nombre total de _media items_ (`for i = 0, items_number - 1`).
+
+À chaque tour de boucle on récupère un _item_ (`GetMediaItem(0, i)`). Ici, 0 est toujours le projet en cours.
+
+Si cet _item_ est sélectionné (`IsMediaItemSelected(item)`), on le _mute_ avec
+`SetMediaItemInfo_Value(item, "B_MUTE", 1)`.  "B_MUTE" est un des nombreux
+paramètres d'un _media item_ qu'on peut modifier. Le `1` c'est pour dire
+_true_. La documentation précise que la fonction attends un _bool_. J'avais
+donc écrit `SetMediaItemInfo_Value(item, "B_MUTE", true)`. Mais ça ne marche
+pas `\_(o_o)_/`, il faut mettre `1`.
+
+## Mettre à jour l'affichage
+
+La première fois que j'ai lancé ce script, je me suis demandé pourquoi il ne
+fonctionnait pas. Mais c'était la mauvaise question à me poser. La bonne question
+était la suivante : pourquoi je ne voyais pas les changements ? La plupart des
+fonctions de l'API ne redéssine pas l'écran. Il faut le demander explicitement :
+
+{% highlight lua %}
+reaper.UpdateArrange()
+{% endhighlight %}
+
+Et voilà :
+
+{% img center /images/reascript-101-02.png %}
+
+## Le script final
+
+{% highlight lua %}
+-- Mute selected items
+
+local items_number = reaper.CountMediaItems(0)
+
+for i = 0, items_number - 1 do
+  local item = reaper.GetMediaItem(0, i)
+  if reaper.IsMediaItemSelected(item) then
+    reaper.SetMediaItemInfo_Value(item, "B_MUTE", 1)
+  end
+end
+
+reaper.UpdateArrange()
+{% endhighlight %}
+
+Il y aura sûrement un ReaScript 102 dans quelques temps, mais d'ici là vous
+avez le nécessaire pour expérimenter.
