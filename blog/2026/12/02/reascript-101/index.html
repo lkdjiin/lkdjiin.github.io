@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="stylesheet" href="/assets/main.css">
+  <link rel="stylesheet" href="/assets/perldoc.css">
+  <link rel="stylesheet" href="/assets/tags.css"><link type="application/atom+xml" rel="alternate" href="http://lkdjiin.github.io/atom.xml" title="Xavier Nayrac" /></head>
+<body><header class="site-header" role="banner">
+
+  <div class="wrapper"><a class="site-title" rel="author" href="/">Xavier Nayrac</a><nav class="site-nav">
+        <input type="checkbox" id="nav-trigger" class="nav-trigger" />
+        <label for="nav-trigger">
+          <span class="menu-icon">
+            <svg viewBox="0 0 18 15" width="18px" height="15px">
+              <path d="M18,1.484c0,0.82-0.665,1.484-1.484,1.484H1.484C0.665,2.969,0,2.304,0,1.484l0,0C0,0.665,0.665,0,1.484,0 h15.032C17.335,0,18,0.665,18,1.484L18,1.484z M18,7.516C18,8.335,17.335,9,16.516,9H1.484C0.665,9,0,8.335,0,7.516l0,0 c0-0.82,0.665-1.484,1.484-1.484h15.032C17.335,6.031,18,6.696,18,7.516L18,7.516z M18,13.516C18,14.335,17.335,15,16.516,15H1.484 C0.665,15,0,14.335,0,13.516l0,0c0-0.82,0.665-1.483,1.484-1.483h15.032C17.335,12.031,18,12.695,18,13.516L18,13.516z"/>
+            </svg>
+          </span>
+        </label>
+
+        <div class="trigger"><a class="page-link" href="/blog/tags/">Tags</a><a class="page-link" href="/about/">À propos</a></div>
+      </nav></div>
+</header>
+<main class="page-content" aria-label="Content">
+      <div class="wrapper">
+        <article class="post h-entry" itemscope itemtype="http://schema.org/BlogPosting">
+
+  <header class="post-header">
+    <h1 class="post-title p-name" itemprop="name headline">ReaScript 101</h1>
+    <p class="post-meta">
+      <time class="dt-published" datetime="2026-12-02T13:00:00+01:00" itemprop="datePublished">
+        2 décembre 2026
+      </time>• <span class="post-tags"><a href="/blog/tags/reascript/">reascript</a><a href="/blog/tags/lua/">lua</a></span></p>
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    <p>J’ai décidé d’écrire quelques scripts ReaScript pour mon usage personnel. Si
+l’envie vous prend de faire pareil, voici de quoi vous mettre le pied à l’étrier.
+On va écrire un script pour <em>muter</em> tous les <em>media items</em> sélectionnés.
+Bien sûr, ce script n’est utile que pour montrer, très basiquement, comment on
+communique avec REAPER.</p>
+
+<p>Il existe déjà plusieurs bons tutoriels sur le sujet, mais tous ceux que j’ai
+vus partaient du principe qu’ils s’adressaient à des non-développeurs. Mes hypothèses sont différentes :</p>
+
+<ul>
+  <li>Vous avez une bonne expérience de la programmation</li>
+  <li>Vous avez une bonne expérience de REAPER</li>
+  <li>Vous ne connaissez peu, ou pas, le language Lua</li>
+</ul>
+
+<!-- more -->
+
+<h2 id="emplacement-et-création-du-script">Emplacement et création du script</h2>
+
+<p>Vous pouvez placer les fichiers où vous voulez, mais c’est toujours une bonne
+idée de les regrouper dans un endroit fait pour. Je mets mes scripts perso ici :</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>~/.config/REAPER/Scripts/User/
+</code></pre></div></div>
+
+<p>Pour créer un script, il y a deux solutions :</p>
+
+<ol>
+  <li>Dans REAPER, vous ouvrez la liste des actions et vous cliquez sur le bouton
+“New action…”.</li>
+  <li>En dehors de REAPER, dans votre éditeur préféré ; il vous faudra quand même
+utiliser le bouton “New action…” (puis “Load ReaScript…”) pour charger le script.</li>
+</ol>
+
+<h2 id="lapi-de-reaper">L’API de REAPER</h2>
+
+<p>Pour que notre script Lua communique avec REAPER, et accessoirement lui fasse
+faire des choses utiles, il faut connaitre l’API. On la trouve ici :
+<a href="https://www.reaper.fm/sdk/reascript/reascripthelp.html">ReaScript API</a>
+Attention, si vous êtes habitué aux belles documentations, confortables,
+accessibles, ça va vous faire un choc ;)</p>
+
+<p>On communique à l’aide de l’objet <code class="language-plaintext highlighter-rouge">reaper</code> (<em>qui n’est pas un objet mais on peut faire comme si pour l’instant</em>) : <code class="language-plaintext highlighter-rouge">reaper.FunctionFoobar(arg1, arg2, ...)</code>.</p>
+
+<p>Bref, c’est parti pour un premier script. Je crée le fichier <code class="language-plaintext highlighter-rouge">test.lua</code> :</p>
+
+<figure class="highlight"><pre><code class="language-lua" data-lang="lua"><span class="c1">-- Mute selected items</span>
+<span class="kd">local</span> <span class="n">items_number</span> <span class="o">=</span> <span class="n">reaper</span><span class="p">.</span><span class="n">CountMediaItems</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span></code></pre></figure>
+
+<p>La première ligne est un commentaire. Dans la seconde ligne, on demande à
+REAPER le nombre de <em>media items</em> du projet courant (le numéro 0). On range ce
+nombre dans une variable locale.  En Lua les variables sont globales par
+défaut.</p>
+
+<h2 id="affichage-dans-la-console-de-reascript">Affichage dans la console de ReaScript</h2>
+
+<p>Comme dirait l’autre «<a href="https://tenderlovemaking.com/2016/02/05/i-am-a-puts-debuggerer/">I am a puts debuggerer</a>».
+REAPER nous offre une console où nos scripts pourront afficher ce qu’ils veulent :</p>
+
+<figure class="highlight"><pre><code class="language-lua" data-lang="lua"><span class="n">reaper</span><span class="p">.</span><span class="n">ShowConsoleMsg</span><span class="p">(</span><span class="n">items_number</span><span class="o">..</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span></code></pre></figure>
+
+<p>Il n’y a pas d’interpolation de chaînes de caractères en Lua. Mais on peut
+concaténer avec <code class="language-plaintext highlighter-rouge">..</code>. Attention ça ne fonctionne pas avec tout ; il faut parfois
+forcer le type string avec <code class="language-plaintext highlighter-rouge">tostring()</code>.</p>
+
+<p>On peut déjà lancer ce script. Ici dans un projet avec 9 <em>media items</em> :</p>
+
+<p><img class="center" src="/images/reascript-101-01.png" /></p>
+
+<h2 id="le-coeur-du-script--modification-des-media-items">Le coeur du script : modification des media items</h2>
+
+<figure class="highlight"><pre><code class="language-lua" data-lang="lua"><span class="k">for</span> <span class="n">i</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="n">items_number</span> <span class="o">-</span> <span class="mi">1</span> <span class="k">do</span>
+  <span class="kd">local</span> <span class="n">item</span> <span class="o">=</span> <span class="n">reaper</span><span class="p">.</span><span class="n">GetMediaItem</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span>
+  <span class="k">if</span> <span class="n">reaper</span><span class="p">.</span><span class="n">IsMediaItemSelected</span><span class="p">(</span><span class="n">item</span><span class="p">)</span> <span class="k">then</span>
+    <span class="n">reaper</span><span class="p">.</span><span class="n">SetMediaItemInfo_Value</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="s2">"B_MUTE"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+  <span class="k">end</span>
+<span class="k">end</span></code></pre></figure>
+
+<p>On boucle sur le nombre total de <em>media items</em> (<code class="language-plaintext highlighter-rouge">for i = 0, items_number - 1</code>).</p>
+
+<p>À chaque tour de boucle on récupère un <em>item</em> (<code class="language-plaintext highlighter-rouge">GetMediaItem(0, i)</code>). Ici, 0 est toujours le projet en cours.</p>
+
+<p>Si cet <em>item</em> est sélectionné (<code class="language-plaintext highlighter-rouge">IsMediaItemSelected(item)</code>), on le <em>mute</em> avec
+<code class="language-plaintext highlighter-rouge">SetMediaItemInfo_Value(item, "B_MUTE", 1)</code>.  “B_MUTE” est un des nombreux
+paramètres d’un <em>media item</em> qu’on peut modifier. Le <code class="language-plaintext highlighter-rouge">1</code> c’est pour dire
+<em>true</em>. La documentation précise que la fonction attends un <em>bool</em>. J’avais
+donc écrit <code class="language-plaintext highlighter-rouge">SetMediaItemInfo_Value(item, "B_MUTE", true)</code>. Mais ça ne marche
+pas <code class="language-plaintext highlighter-rouge">\_(o_o)_/</code>, il faut mettre <code class="language-plaintext highlighter-rouge">1</code>.</p>
+
+<h2 id="mettre-à-jour-laffichage">Mettre à jour l’affichage</h2>
+
+<p>La première fois que j’ai lancé ce script, je me suis demandé pourquoi il ne
+fonctionnait pas. Mais c’était la mauvaise question à me poser. La bonne question
+était la suivante : pourquoi je ne voyais pas les changements ? La plupart des
+fonctions de l’API ne redéssine pas l’écran. Il faut le demander explicitement :</p>
+
+<figure class="highlight"><pre><code class="language-lua" data-lang="lua"><span class="n">reaper</span><span class="p">.</span><span class="n">UpdateArrange</span><span class="p">()</span></code></pre></figure>
+
+<p>Et voilà :</p>
+
+<p><img class="center" src="/images/reascript-101-02.png" /></p>
+
+<h2 id="le-script-final">Le script final</h2>
+
+<figure class="highlight"><pre><code class="language-lua" data-lang="lua"><span class="c1">-- Mute selected items</span>
+
+<span class="kd">local</span> <span class="n">items_number</span> <span class="o">=</span> <span class="n">reaper</span><span class="p">.</span><span class="n">CountMediaItems</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="n">i</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="n">items_number</span> <span class="o">-</span> <span class="mi">1</span> <span class="k">do</span>
+  <span class="kd">local</span> <span class="n">item</span> <span class="o">=</span> <span class="n">reaper</span><span class="p">.</span><span class="n">GetMediaItem</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span>
+  <span class="k">if</span> <span class="n">reaper</span><span class="p">.</span><span class="n">IsMediaItemSelected</span><span class="p">(</span><span class="n">item</span><span class="p">)</span> <span class="k">then</span>
+    <span class="n">reaper</span><span class="p">.</span><span class="n">SetMediaItemInfo_Value</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="s2">"B_MUTE"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+  <span class="k">end</span>
+<span class="k">end</span>
+
+<span class="n">reaper</span><span class="p">.</span><span class="n">UpdateArrange</span><span class="p">()</span></code></pre></figure>
+
+<p>Il y aura sûrement un ReaScript 102 dans quelques temps, mais d’ici là vous
+avez le nécessaire pour expérimenter.</p>
+
+  </div>
+
+  <br/>
+  <br/>
+  <div style="text-align: center">/ / / / / / / / / /</div>
+  <br/>
+  <br/>
+
+  <div style="text-align: center">
+    
+      <a href="/blog/2026/12/02/le-code-de-chargement-du-fichier-elf/" title="Article précédent: Le code de chargement du fichier ELF">&laquo; Le code de chargement du fichier ELF</a> ---//---
+    
+    
+  </div>
+
+  <br/>
+  <br/><h2>Commentaires</h2>
+
+<p>
+<em>Pas encore trouvé de solution simple et non-invasive pour avoir des
+commentaires sur le blog. En attendant vous pouvez laisser votre commentaire
+et/ou engager une discussion sur </em>
+<a href="https://ruby.social/@lkdjiin">mastodon@lkdjiin</a>
+ou
+<a href="https://x.com/lkdjiin">twitter@lkdjiin</a>
+</p>
+<a class="u-url" href="/blog/2026/12/02/reascript-101/" hidden></a>
+</article>
+
+      </div>
+    </main><footer class="site-footer h-card">
+  <data class="u-url" href="/"></data>
+
+  <div class="wrapper">
+
+    <div>
+    <p class="rss-subscribe">s'abonner <a href="/atom.xml">via RSS</a></p>
+    </div>
+
+    <h2 class="footer-heading">Xavier Nayrac</h2>
+
+    <div class="footer-col-wrapper">
+      <div class="footer-col footer-col-1">
+        <ul class="contact-list">
+          <li class="p-name">
+            Copyright 2013 - 2026
+            </li><li><a class="u-email" href="mailto:"></a></li></ul>
+      </div>
+
+      <div class="footer-col footer-col-2"><ul class="social-media-list">
+
+  <li style="margin-bottom:10px;">
+    <a href="https://github.com/lkdjiin">
+      <img src="/images/github.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="https://ruby.social/@lkdjiin">
+      <img src="/images/mastodon.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="https://x.com/lkdjiin">
+      <img src="/images/twitter.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="/atom.xml">
+      <img src="/images/atom.png" />
+      <span class="username">RSS</span>
+    </a>
+  </li>
+</ul>
+</div>
+
+      <div class="footer-col footer-col-3">
+        <p>Dev accro au TDD, brasseur d&#39;appartement, musicien, maker, ex créateur d&#39;effets pour guitare, heureux utilisateur de Vim.</p>
+      </div>
+    </div>
+
+  </div>
+
+</footer>
+</body>
+
+</html>
