@@ -16,3 +16,4 @@ _Cet article fait partie d'une série :_
 - 009 [Le kernel en C](/blog/2026/11/30/le-kernel-en-c/)
 - 010 [Un aperçu du format ELF](/blog/2026/12/01/un-apercu-du-format-elf/)
 - 011 [Le code de chargement du fichier ELF](/blog/2026/12/02/le-code-de-chargement-du-fichier-elf/)
+- 012 [Une fonction C](/blog/2026/12/03/une-fonction-c/)
