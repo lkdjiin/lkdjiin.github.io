@@ -1,0 +1,110 @@
+---
+layout: post
+title: "ReaScript 102"
+date: 2026-12-04 18:00
+comments: true
+tags: [ reascript, lua ]
+---
+
+Le nouveau script de cet article fait la même chose que celui présenté précédement dans
+[ReaScript 101](/blog/2026/12/02/reascript-101/),
+à savoir _muter_ les _media items_ sélectionnés, mais il le fait mieux ;)
+
+J'ajoute un peu de bonnes pratiques. Mais comme je débute avec ReaScript autant
+qu'avec Lua, prenez tous ça avec réserve.
+
+<!-- more -->
+
+## Constantes Lua
+
+Plutôt que de trimbaler un peu partout dans le code source le nombre magique 0, pour
+signifier "le projet en cours", ce serait mieux d'utiliser une constante. Ça
+tombe bien, la dernière version de Lua ajoute le support des constantes :
+
+{% highlight lua %}
+local PROJECT <const> = 0
+{% endhighlight %}
+
+## Fonctions Lua
+
+Évidemment on veut écrire des fonctions, pour ranger, ré-utiliser, etc. Pas de
+surprises ici :
+
+{% highlight lua %}
+function main()
+  local items_number = reaper.CountMediaItems(PROJECT)
+
+  for i = 0, items_number - 1 do
+    local item = reaper.GetMediaItem(PROJECT, i)
+    if reaper.IsMediaItemSelected(item) then
+      reaper.SetMediaItemInfo_Value(item, "B_MUTE", 1)
+    end
+  end
+end
+{% endhighlight %}
+
+## Undo explicite
+
+On veut pouvoir annuler l'application d'un script. Bonne nouvelle, on peut le
+faire : un standard Ctrl-Z et les actions de notre script disparaissent. Par
+contre l'intitulé dans la fenêtre des historiques est bien naze :
+
+{% img center /images/reascript-102-01.png %}
+
+«ReaScript: Run», c'est difficile de faire moins informatif. REAPER permet de
+définir des blocs de code qu'on pourra annuler de manière atomique. Ça nous
+permet de définir plusieurs points d'annulation si besoin. Cerise sur le gâteau
+on va pouvoir donner un joli titre :
+
+{% highlight lua %}
+reaper.Undo_BeginBlock()
+main()
+reaper.Undo_EndBlock("Mute selected items", -1)
+{% endhighlight %}
+
+{% img center /images/reascript-102-02.png %}
+
+_Vous vous demandez à quoi sert le `-1` ? Moi aussi, je n'ai pas trouvé d'explications dans
+la doc. J'ai repris cette valeur d'autres scripts que j'ai étudié._
+
+## Geler l'UI de REAPER
+
+Une dernière chose, il est de bon ton de geler le rendu de l'interface pendant que le
+script modifie le visuel. En effet les changements visuels prennent du temps
+(même si ça ne se voit pas dans notre script). On va donc modifier le visuel en
+une seule fois.
+
+{% highlight lua %}
+reaper.PreventUIRefresh(1)
+main()
+reaper.PreventUIRefresh(-1)
+{% endhighlight %}
+
+_Pourquoi 1 et -1 ? Encore une fois la doc ne dit pas grand chose. J'ai simplement
+compris qu'il fallait retrancher à la fin la même valeur qu'on a ajouté au début._
+
+## Le script final
+
+{% highlight lua %}
+-- Mute selected items
+
+local PROJECT <const> = 0
+
+function main()
+  local items_number = reaper.CountMediaItems(PROJECT)
+
+  for i = 0, items_number - 1 do
+    local item = reaper.GetMediaItem(PROJECT, i)
+    if reaper.IsMediaItemSelected(item) then
+      reaper.SetMediaItemInfo_Value(item, "B_MUTE", 1)
+    end
+  end
+end
+
+reaper.PreventUIRefresh(1)
+reaper.Undo_BeginBlock()
+main()
+reaper.Undo_EndBlock("Mute selected items", -1)
+reaper.UpdateArrange()
+reaper.PreventUIRefresh(-1)
+{% endhighlight %}
