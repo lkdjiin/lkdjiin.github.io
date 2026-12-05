@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="stylesheet" href="/assets/main.css">
+  <link rel="stylesheet" href="/assets/perldoc.css">
+  <link rel="stylesheet" href="/assets/tags.css"><link type="application/atom+xml" rel="alternate" href="http://lkdjiin.github.io/atom.xml" title="Xavier Nayrac" /></head>
+<body><header class="site-header" role="banner">
+
+  <div class="wrapper"><a class="site-title" rel="author" href="/">Xavier Nayrac</a><nav class="site-nav">
+        <input type="checkbox" id="nav-trigger" class="nav-trigger" />
+        <label for="nav-trigger">
+          <span class="menu-icon">
+            <svg viewBox="0 0 18 15" width="18px" height="15px">
+              <path d="M18,1.484c0,0.82-0.665,1.484-1.484,1.484H1.484C0.665,2.969,0,2.304,0,1.484l0,0C0,0.665,0.665,0,1.484,0 h15.032C17.335,0,18,0.665,18,1.484L18,1.484z M18,7.516C18,8.335,17.335,9,16.516,9H1.484C0.665,9,0,8.335,0,7.516l0,0 c0-0.82,0.665-1.484,1.484-1.484h15.032C17.335,6.031,18,6.696,18,7.516L18,7.516z M18,13.516C18,14.335,17.335,15,16.516,15H1.484 C0.665,15,0,14.335,0,13.516l0,0c0-0.82,0.665-1.483,1.484-1.483h15.032C17.335,12.031,18,12.695,18,13.516L18,13.516z"/>
+            </svg>
+          </span>
+        </label>
+
+        <div class="trigger"><a class="page-link" href="/blog/tags/">Tags</a><a class="page-link" href="/about/">À propos</a></div>
+      </nav></div>
+</header>
+<main class="page-content" aria-label="Content">
+      <div class="wrapper">
+        <article class="post h-entry" itemscope itemtype="http://schema.org/BlogPosting">
+
+  <header class="post-header">
+    <h1 class="post-title p-name" itemprop="name headline">Le curseur</h1>
+    <p class="post-meta">
+      <time class="dt-published" datetime="2026-12-05T08:00:00+01:00" itemprop="datePublished">
+        5 décembre 2026
+      </time>• <span class="post-tags"><a href="/blog/tags/blonk%21/">blonk!</a></span></p>
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    <p>Dans l’article précédent on a mis en place une fonction d’affichage, <code class="language-plaintext highlighter-rouge">print</code>,
+qui gère un curseur pour ainsi dire virtuel. Il faut maintenant le relier au curseur
+matériel.</p>
+
+<!-- more -->
+
+<h2 id="communiquer-avec-le-contrôleur-vga">Communiquer avec le contrôleur VGA</h2>
+
+<p>Le contrôleur VGA gère le curseur. On communique avec lui, et plus généralement
+avec le matériel, par l’intermédiaire des ports. Un port n’est pas une adresse
+mappée en RAM : c’est une entrée/sortie du processeur, accessible uniquement
+avec les instructions <code class="language-plaintext highlighter-rouge">in</code> et <code class="language-plaintext highlighter-rouge">out</code>. Le contrôleur VGA en expose deux : le
+port 0x3d4, dans lequel on écrit le numéro du registre interne que l’on veut
+modifier, et le port 0x3d5, dans lequel on écrit la valeur. Le pattern classique
+est le suivant :</p>
+
+<ol>
+  <li>On écrit le numéro d’un registre du contrôleur dans le port 0x3d4.</li>
+  <li>On écrit la valeur dans le port 0x3d5.</li>
+  <li>On recommence avec un autre registre si nécessaire.</li>
+</ol>
+
+<p>fichier src/includes/ports.h</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="cp">#ifndef BLONK_PORTS_H
+#define BLONK_PORTS_H
+</span>
+<span class="cp">#include</span> <span class="cpf">&lt;stdint.h&gt;</span><span class="cp">
+</span>
+<span class="cp">#define VGA_CONTROL_REGISTER 0x3d4
+#define VGA_DATA_REGISTER    0x3d5
+#define VGA_CURSOR_LO        0xf
+#define VGA_CURSOR_HI        0xe
+</span>
+<span class="kt">void</span> <span class="nf">port_write_8</span><span class="p">(</span><span class="kt">uint16_t</span><span class="p">,</span> <span class="kt">uint8_t</span><span class="p">);</span>
+
+<span class="cp">#endif // !BLONK_PORTS_H</span></code></pre></figure>
+
+<p>Les deux premiers <code class="language-plaintext highlighter-rouge">#define</code> désignent les ports du contrôleur VGA : 0x3d4
+sert à choisir le registre interne, 0x3d5 à lui envoyer une valeur. Le curseur
+vit dans deux registres : le registre 0xe contient l’octet de poids fort de sa
+position, le registre 0xf l’octet de poids faible. D’où <code class="language-plaintext highlighter-rouge">VGA_CURSOR_HI</code> et
+<code class="language-plaintext highlighter-rouge">VGA_CURSOR_LO</code>.</p>
+
+<p>Enfin, <code class="language-plaintext highlighter-rouge">port_write_8</code> prend un port de 16 bits et une donnée de 8 bits : c’est
+la taille d’un échange avec le port. L’instruction <code class="language-plaintext highlighter-rouge">out</code> fonctionne en 8, 16 ou
+32 bits, on utilisera 8 bits pour nos registres.</p>
+
+<p>Pour écrire dans un port, nous allons devoir le faire en assembleur. Pour ne
+pas sortir du C, on peut utiliser la fonctionnalité d’assembleur <em>inline</em> de
+gcc.</p>
+
+<p>fichier src/drivers/ports.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="cp">#include</span> <span class="cpf">"ports.h"</span><span class="cp">
+</span>
+<span class="kt">void</span> <span class="nf">port_write_8</span><span class="p">(</span><span class="kt">uint16_t</span> <span class="n">port</span><span class="p">,</span> <span class="kt">uint8_t</span> <span class="n">data</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="n">asm</span> <span class="k">volatile</span> <span class="p">(</span><span class="s">"out %%al, %%dx"</span> <span class="o">:</span> <span class="o">:</span> <span class="s">"a"</span> <span class="p">(</span><span class="n">data</span><span class="p">),</span> <span class="s">"d"</span> <span class="p">(</span><span class="n">port</span><span class="p">));</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>Le <code class="language-plaintext highlighter-rouge">asm</code> de gcc insère des instructions assembleur au milieu du code C. Entre
+parenthèses on trouve, dans l’ordre : l’instruction elle-même, puis la
+description des valeurs utilisées. <code class="language-plaintext highlighter-rouge">"a" (data)</code> demande à gcc de placer <code class="language-plaintext highlighter-rouge">data</code>
+dans le registre <code class="language-plaintext highlighter-rouge">al</code>, <code class="language-plaintext highlighter-rouge">"d" (port)</code> de placer <code class="language-plaintext highlighter-rouge">port</code> dans <code class="language-plaintext highlighter-rouge">dx</code>. L’instruction
+<code class="language-plaintext highlighter-rouge">out %al, %dx</code> envoie alors la valeur de <code class="language-plaintext highlighter-rouge">al</code> sur le port dont l’adresse est
+dans <code class="language-plaintext highlighter-rouge">dx</code>. Le <code class="language-plaintext highlighter-rouge">volatile</code> empêche le compilateur de réordonner ou de supprimer
+l’instruction : un accès au matériel a toujours un effet de bord.</p>
+
+<p>Il faut aussi ajouter ces fichiers au Makefile.</p>
+
+<p>fichier Makefile</p>
+
+<figure class="highlight"><pre><code class="language-make" data-lang="make"><span class="nl">$(PATHB)ports.o </span><span class="o">:</span> <span class="nf">$(SRCD)ports.c $(SRCI)ports.h | $(PATHB)</span>
+	<span class="p">$(</span>CC<span class="p">)</span> <span class="p">$(</span>CFLAGS<span class="p">)</span> <span class="nt">-c</span> <span class="nv">$&lt;</span> <span class="nt">-o</span> <span class="p">$(</span>PATHB<span class="p">)</span>ports.o
+
+<span class="nl">$(PATHB)kernel.elf </span><span class="o">:</span> <span class="nf">$(PATHB)kernel.o $(PATHB)console.o $(PATHB)ports.o</span>
+	ld <span class="nt">-m</span> elf_i386 <span class="nt">-e</span> kernel <span class="nt">-Ttext</span> 0x9000 <span class="nt">-o</span> <span class="nv">$@</span> <span class="p">$(</span>PATHB<span class="p">)</span>kernel.o <span class="p">$(</span>PATHB<span class="p">)</span>console.o <span class="p">$(</span>PATHB<span class="p">)</span>ports.o</code></pre></figure>
+
+<p>On insère une fonction <code class="language-plaintext highlighter-rouge">cursor_home</code> à la fin de la fonction <code class="language-plaintext highlighter-rouge">cls</code>.</p>
+
+<p>fichier src/drivers/console.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">void</span> <span class="nf">cls</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="c1">// ...</span>
+  <span class="n">cursor_home</span><span class="p">();</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>Ne pas oublier de la déclarer.</p>
+
+<p>fichier src/includes/console.h</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">void</span> <span class="nf">cursor_home</span><span class="p">(</span><span class="kt">void</span><span class="p">);</span></code></pre></figure>
+
+<p>Cette fonction déplace le curseur en haut à gauche de l’écran.</p>
+
+<p>fichier src/drivers/console.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="k">static</span> <span class="kt">void</span> <span class="nf">cursor_update</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="n">port_write_8</span><span class="p">(</span><span class="n">VGA_CONTROL_REGISTER</span><span class="p">,</span> <span class="n">VGA_CURSOR_HI</span><span class="p">);</span>
+  <span class="n">port_write_8</span><span class="p">(</span><span class="n">VGA_DATA_REGISTER</span><span class="p">,</span> <span class="n">cursor_index</span> <span class="o">&gt;&gt;</span> <span class="mi">8</span><span class="p">);</span>
+  <span class="n">port_write_8</span><span class="p">(</span><span class="n">VGA_CONTROL_REGISTER</span><span class="p">,</span> <span class="n">VGA_CURSOR_LO</span><span class="p">);</span>
+  <span class="n">port_write_8</span><span class="p">(</span><span class="n">VGA_DATA_REGISTER</span><span class="p">,</span> <span class="n">cursor_index</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="kt">void</span> <span class="nf">cursor_home</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="n">cursor_index</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+  <span class="n">cursor_update</span><span class="p">();</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>De la même manière, on mettra à jour le curseur dans la fonction <code class="language-plaintext highlighter-rouge">print</code>.</p>
+
+<p>fichier src/drivers/console.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">size_t</span> <span class="nf">print</span><span class="p">(</span><span class="k">const</span> <span class="kt">char</span><span class="o">*</span> <span class="n">str</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="c1">// ...</span>
+
+  <span class="n">cursor_update</span><span class="p">();</span>
+
+  <span class="k">return</span> <span class="n">position</span><span class="p">;</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>Nous sommes prêt à gérer le caractère ‘\n’ pour effectuer un saut de ligne.</p>
+
+<p>fichier src/drivers/console.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">size_t</span> <span class="nf">print</span><span class="p">(</span><span class="k">const</span> <span class="kt">char</span><span class="o">*</span> <span class="n">str</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="kt">char</span> <span class="o">*</span><span class="n">video_ptr</span> <span class="o">=</span> <span class="p">(</span><span class="kt">char</span><span class="o">*</span><span class="p">)</span><span class="n">VGA</span><span class="p">;</span>
+
+  <span class="c1">// x2 car une cellule d'écran est définie par 16 bits (caractère + couleur)</span>
+  <span class="kt">uint16_t</span> <span class="n">cursor_offset</span> <span class="o">=</span> <span class="n">cursor_index</span> <span class="o">*</span> <span class="mi">2</span><span class="p">;</span>
+
+  <span class="n">video_ptr</span> <span class="o">+=</span> <span class="n">cursor_offset</span><span class="p">;</span>
+
+  <span class="kt">uint16_t</span> <span class="n">position</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+  <span class="k">while</span> <span class="p">(</span><span class="n">str</span><span class="p">[</span><span class="n">position</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span><span class="n">str</span><span class="p">[</span><span class="n">position</span><span class="p">]</span> <span class="o">==</span> <span class="sc">'\n'</span><span class="p">)</span> <span class="p">{</span>
+      <span class="kt">uint8_t</span> <span class="n">row</span> <span class="o">=</span> <span class="n">cursor_index</span> <span class="o">/</span> <span class="n">COLS</span><span class="p">;</span>
+      <span class="kt">uint8_t</span> <span class="n">col</span> <span class="o">=</span> <span class="n">cursor_index</span> <span class="o">%</span> <span class="n">COLS</span><span class="p">;</span>
+      <span class="kt">uint8_t</span> <span class="n">video_delta</span> <span class="o">=</span> <span class="p">(</span><span class="n">COLS</span> <span class="o">-</span> <span class="n">col</span><span class="p">)</span> <span class="o">*</span> <span class="mi">2</span><span class="p">;</span>
+
+      <span class="n">position</span><span class="o">++</span><span class="p">;</span>
+      <span class="n">video_ptr</span> <span class="o">+=</span> <span class="n">video_delta</span><span class="p">;</span>
+      <span class="n">cursor_index</span> <span class="o">=</span> <span class="p">(</span><span class="n">row</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="n">COLS</span><span class="p">;</span>
+    <span class="p">}</span> <span class="k">else</span> <span class="p">{</span>
+      <span class="o">*</span><span class="n">video_ptr</span> <span class="o">=</span> <span class="n">str</span><span class="p">[</span><span class="n">position</span><span class="o">++</span><span class="p">];</span>
+      <span class="n">video_ptr</span> <span class="o">+=</span> <span class="mi">2</span><span class="p">;</span>
+      <span class="n">cursor_index</span><span class="o">++</span><span class="p">;</span>
+    <span class="p">}</span>
+  <span class="p">}</span>
+
+  <span class="n">cursor_update</span><span class="p">();</span>
+
+  <span class="k">return</span> <span class="n">position</span><span class="p">;</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>Quand on rencontre <code class="language-plaintext highlighter-rouge">\n</code>, on calcule la ligne et la colonne du curseur, <code class="language-plaintext highlighter-rouge">row</code>
+et <code class="language-plaintext highlighter-rouge">col</code>. La distance entre le curseur et le début de la ligne suivante est de
+<code class="language-plaintext highlighter-rouge">(COLS - col)</code> cellules, soit <code class="language-plaintext highlighter-rouge">(COLS - col) * 2</code> octets de mémoire vidéo :
+c’est <code class="language-plaintext highlighter-rouge">video_delta</code>. On avance le pointeur vidéo de cette distance et on
+calcule la nouvelle position du curseur : la première colonne de la ligne
+suivante. Les autres caractères s’affichent comme avant.</p>
+
+<p>Le problème est que désormais le code pèse plus de 512 octets. On va faire un
+hack provisoire en chargeant 2 secteurs au lieu d’un. Mais il faudra très vite
+gérer la taille des segments.</p>
+
+<p>fichier src/boot/loader.nasm</p>
+
+<figure class="highlight"><pre><code class="language-nasm" data-lang="nasm"><span class="nl">read_sector:</span>
+  <span class="nf">call</span> <span class="nv">drive_reset</span>
+  <span class="nf">mov</span> <span class="nb">ah</span><span class="p">,</span> <span class="mh">0x02</span>
+  <span class="nf">mov</span> <span class="nb">al</span><span class="p">,</span> <span class="mi">2</span>    <span class="c1">; 2 secteurs FIXME hack provisoire</span>
+  <span class="nf">mov</span> <span class="nb">ch</span><span class="p">,</span> <span class="mi">0</span>    <span class="c1">; cylindre</span>
+  <span class="nf">mov</span> <span class="nb">dh</span><span class="p">,</span> <span class="mi">0</span>    <span class="c1">; tête</span>
+  <span class="nf">mov</span> <span class="nb">dl</span><span class="p">,</span> <span class="p">[</span><span class="nv">BOOT_DRIVE</span><span class="p">]</span>
+  <span class="nf">int</span> <span class="mh">0x13</span>
+  <span class="nf">jc</span> <span class="nv">read_sector</span>
+  <span class="nf">ret</span></code></pre></figure>
+
+<p>Pour finir on peut maintenant écrire la fonction <code class="language-plaintext highlighter-rouge">puts</code> :</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">size_t</span> <span class="nf">puts</span><span class="p">(</span><span class="k">const</span> <span class="kt">char</span><span class="o">*</span> <span class="n">str</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="kt">size_t</span> <span class="n">val</span> <span class="o">=</span> <span class="n">print</span><span class="p">(</span><span class="n">str</span><span class="p">);</span>
+  <span class="n">print</span><span class="p">(</span><span class="s">"</span><span class="se">\n</span><span class="s">"</span><span class="p">);</span>
+  <span class="k">return</span> <span class="n">val</span><span class="p">;</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>Et l’utiliser dans le kernel pour laisser croire qu’on a un shell ;)</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">void</span> <span class="nf">kernel</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="n">cls</span><span class="p">();</span>
+  <span class="n">puts</span><span class="p">(</span><span class="s">"BLONK! 0.0.14"</span><span class="p">);</span>
+  <span class="n">puts</span><span class="p">(</span><span class="s">"Type help if you are lost."</span><span class="p">);</span>
+  <span class="n">print</span><span class="p">(</span><span class="s">"&gt; "</span><span class="p">);</span>
+  <span class="k">for</span><span class="p">(;;);</span>
+<span class="p">}</span></code></pre></figure>
+
+<h2 id="conclusion">Conclusion</h2>
+
+<p>Le curseur matériel suit maintenant la position virtuelle de <code class="language-plaintext highlighter-rouge">print</code>, et le
+retour à la ligne est géré. Mais il reste deux gros problèmes.</p>
+
+<p>Le premier : le hack du chargeur qui lit toujours 2 secteurs. Ça passe tant
+que le code tient dans 1024 octets, mais on ne va pas en rester là longtemps.</p>
+
+<p>Le deuxième, connu depuis l’article précédent : la variable <code class="language-plaintext highlighter-rouge">cursor_index</code> est
+déclarée <code class="language-plaintext highlighter-rouge">static</code> et vit donc dans le segment <code class="language-plaintext highlighter-rouge">.bss</code> du kernel (les données en
+lecture/écriture), que le chargeur ne charge pas. Sur une vraie machine le
+curseur ne démarrera pas forcément en haut à gauche.</p>
+
+<h2 id="références">Références</h2>
+
+<ul>
+  <li><a href="https://github.com/lkdjiin/blonk/tree/v0.0.14">Code complet de BLONK! v0.0.14</a></li>
+  <li><a href="https://wiki.osdev.org/Text_Mode_Cursor">Text Mode Cursor</a></li>
+  <li><a href="https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html">GCC — Assembleur inline</a></li>
+</ul>
+
+<p><br /></p>
+<div style="text-align: center">/ / / / / / / / / /</div>
+<p><br /></p>
+
+<p><em>Cet article fait partie d’une série :</em></p>
+
+<ul>
+  <li>000 <a href="/blog/2026/08/24/blonk/">BLONK! un système d’exploitation éducatif</a></li>
+  <li>001 <a href="/blog/2026/08/27/secteur-de-boot-hello-world/">Secteur de boot : Hello, world!</a></li>
+  <li>002 <a href="/blog/2026/08/28/cle-usb-emulation-disquette-ou-disque-dur/">Clé USB, émulation disquette ou disque dur</a></li>
+  <li>003 <a href="/blog/2026/10/01/charger-un-secteur/">Charger un secteur</a></li>
+  <li>004 <a href="/blog/2026/10/02/inspecter-la-memoire-avec-qemu/">Inspecter la mémoire avec Qemu</a></li>
+  <li>005 <a href="/blog/2026/10/03/ecrire-dans-la-memoire-video-vga/">Écrire dans la mémoire vidéo VGA</a></li>
+  <li>006 <a href="/blog/2026/10/06/global-descriptor-table/">Global Descriptor Table</a></li>
+  <li>007 <a href="/blog/2026/10/08/le-mode-protege/">Le mode protégé</a></li>
+  <li>008 <a href="/blog/2026/11/27/l-utilitaire-make/">L’utilitaire make</a></li>
+  <li>009 <a href="/blog/2026/11/30/le-kernel-en-c/">Le kernel en C</a></li>
+  <li>010 <a href="/blog/2026/12/01/un-apercu-du-format-elf/">Un aperçu du format ELF</a></li>
+  <li>011 <a href="/blog/2026/12/02/le-code-de-chargement-du-fichier-elf/">Le code de chargement du fichier ELF</a></li>
+  <li>012 <a href="/blog/2026/12/03/une-fonction-c/">Une fonction C</a></li>
+  <li>013 <a href="/blog/2026/12/04/print-une-fonction-d-affichage/">Print : une fonction d’affichage</a></li>
+  <li>014 <a href="/blog/2026/12/05/le-curseur/">Le curseur</a></li>
+</ul>
+
+
+  </div>
+
+  <br/>
+  <br/>
+  <div style="text-align: center">/ / / / / / / / / /</div>
+  <br/>
+  <br/>
+
+  <div style="text-align: center">
+    
+      <a href="/blog/2026/12/04/reascript-102/" title="Article précédent: ReaScript 102">&laquo; ReaScript 102</a> ---//---
+    
+    
+  </div>
+
+  <br/>
+  <br/><h2>Commentaires</h2>
+
+<p>
+<em>Pas encore trouvé de solution simple et non-invasive pour avoir des
+commentaires sur le blog. En attendant vous pouvez laisser votre commentaire
+et/ou engager une discussion sur </em>
+<a href="https://ruby.social/@lkdjiin">mastodon@lkdjiin</a>
+ou
+<a href="https://x.com/lkdjiin">twitter@lkdjiin</a>
+</p>
+<a class="u-url" href="/blog/2026/12/05/le-curseur/" hidden></a>
+</article>
+
+      </div>
+    </main><footer class="site-footer h-card">
+  <data class="u-url" href="/"></data>
+
+  <div class="wrapper">
+
+    <div>
+    <p class="rss-subscribe">s'abonner <a href="/atom.xml">via RSS</a></p>
+    </div>
+
+    <h2 class="footer-heading">Xavier Nayrac</h2>
+
+    <div class="footer-col-wrapper">
+      <div class="footer-col footer-col-1">
+        <ul class="contact-list">
+          <li class="p-name">
+            Copyright 2013 - 2026
+            </li><li><a class="u-email" href="mailto:"></a></li></ul>
+      </div>
+
+      <div class="footer-col footer-col-2"><ul class="social-media-list">
+
+  <li style="margin-bottom:10px;">
+    <a href="https://github.com/lkdjiin">
+      <img src="/images/github.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="https://ruby.social/@lkdjiin">
+      <img src="/images/mastodon.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="https://x.com/lkdjiin">
+      <img src="/images/twitter.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="/atom.xml">
+      <img src="/images/atom.png" />
+      <span class="username">RSS</span>
+    </a>
+  </li>
+</ul>
+</div>
+
+      <div class="footer-col footer-col-3">
+        <p>Dev accro au TDD, brasseur d&#39;appartement, musicien, maker, ex créateur d&#39;effets pour guitare, heureux utilisateur de Vim.</p>
+      </div>
+    </div>
+
+  </div>
+
+</footer>
+</body>
+
+</html>
