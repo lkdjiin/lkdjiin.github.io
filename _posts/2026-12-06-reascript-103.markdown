@@ -1,0 +1,114 @@
+---
+layout: post
+title: "ReaScript 103"
+date: 2026-12-06 8:30
+comments: true
+tags: [ reascript, lua ]
+---
+
+Dernière itération sur le même script. On pousse les bonnes pratiques encore un
+peu plus loin.
+
+<!-- more -->
+
+## Quand rien n'est sélectionné
+
+Notre script applique un _mute_ aux _media items_ sélectionnés. Mais quand rien
+n'est sélectionné, la [précédente version](/blog/2026/12/04/reascript-102/) tournait quand même. On avait donc un
+script qui ne faisait rien **silencieusement**, et qui en plus nous faisait potentiellement perdre du temps.
+
+Pour remédier à ça, on s'assure qu'au moins un _item_ est sélectionné. Dans le
+cas contraire on affiche un message dans une boîte de dialogue (avec `MB` : _Message Box_) et on
+quitte le script.
+
+{% highlight lua %}
+if reaper.CountSelectedMediaItems(PROJECT) == 0 then
+  reaper.MB("No items selected!", "Nothing to do", 0)
+  return
+end
+{% endhighlight %}
+
+Le dernier paramètre de `MB` précise le type des boutons à afficher. 0
+pour OK, 1 pour OK/CANCEL, etc. Il faut regarder la documentation pour avoir
+les détails.
+
+{% img center /images/reascript-103-01.png %}
+
+## API récente, héritage
+
+[Le script précédent](/blog/2026/12/04/reascript-102/) utilisait `Undo_BeginBlock` et `Undo_EndBlock`, qui
+agissent sur le projet en cours. À ses débuts, REAPER ne gérait qu'un projet à la
+fois, puis, il a ajouté la gestion des onglets (plusieurs projets en même
+temps).  Ce qui a conduit par la suite l'API de ReaScript a évoluer. Il existe
+maintenant `Undo_BeginBlock2` et `Undo_EndBlock2` qui prennent le projet en
+paramètre.
+
+Les nouvelles versions fonctionnent comme les anciennes, mais on conseille
+d'utiliser les versions `*2` dans les nouveaux scripts.
+
+{% highlight lua %}
+reaper.Undo_BeginBlock2(PROJECT)
+-- [...]
+reaper.Undo_EndBlock2(PROJECT, "Mute selected items", -1)
+{% endhighlight %}
+
+## Quand ça se passe mal
+
+Si la fonction `main` plantait dans le précédent script, le `Undo_EndBlock` et
+le second `PreventUIRefresh` n'étaient jamais appelés. Ce qui pourrait produire des
+comportements bizarres. Lua possède un mécanisme de _protected call_ (proche d'un _try/catch_) au travers de la fonction
+`xpcall` :
+
+{% highlight lua %}
+local ok, err = xpcall(main, debug.traceback)
+
+-- Le script continue même si une erreur s'est produite dans main.
+-- On pourra par la suite tester le retour de xpcall si on veut :
+if not ok then
+  reaper.ShowConsoleMsg(tostring(err).."\n")
+end
+{% endhighlight %}
+
+Si une erreur survient dans `main`, celle-ci ne sera pas propagée mais attrapée.
+
+## Script final
+
+On s'oriente vers un style de programmation ultra-défensif. Ce qui semble plutôt
+logique au vu du contexte : on ne veut pas qu'un de nos scripts puisse affecter
+négativement son hôte.
+
+{% highlight lua %}
+-- Mute selected items
+
+local PROJECT <const> = 0
+
+local function main()
+  local items_count = reaper.CountMediaItems(PROJECT)
+
+  for i = 0, items_count - 1 do
+    local item = reaper.GetMediaItem(PROJECT, i)
+    if reaper.IsMediaItemSelected(item) then
+      reaper.SetMediaItemInfo_Value(item, "B_MUTE", 1)
+    end
+  end
+end
+
+if reaper.CountSelectedMediaItems(PROJECT) == 0 then
+  reaper.MB("No items selected!", "Nothing to do", 0)
+  return
+end
+
+reaper.PreventUIRefresh(1)
+reaper.Undo_BeginBlock2(PROJECT)
+local ok, err = xpcall(main, debug.traceback)
+reaper.Undo_EndBlock2(PROJECT, "Mute selected items", -1)
+reaper.UpdateArrange()
+reaper.PreventUIRefresh(-1)
+
+if not ok then
+  reaper.ShowConsoleMsg(tostring(err).."\n")
+end
+{% endhighlight %}
+
+
+{% include serie_reascript.md %}
