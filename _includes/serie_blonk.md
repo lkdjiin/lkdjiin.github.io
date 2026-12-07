@@ -19,3 +19,4 @@ _Cet article fait partie d'une série :_
 - 012 [Une fonction C](/blog/2026/12/03/une-fonction-c/)
 - 013 [Print : une fonction d'affichage](/blog/2026/12/04/print-une-fonction-d-affichage/)
 - 014 [Le curseur](/blog/2026/12/05/le-curseur/)
+- 015 [Compilation croisée](/blog/2026/12/07/compilation-croisee/)
