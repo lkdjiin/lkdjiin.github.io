@@ -1,0 +1,205 @@
+---
+layout: post
+title: "Le PIC 8259"
+date: 2026-12-09 8:00
+comments: true
+tags: [ blonk! ]
+---
+
+Il est temps pour BLONK! d'apprendre à gérer le clavier. Pour être capable de
+faire ça, une première brique est essentielle : reprogrammer le contrôleur
+d'interruptions, le PIC.
+
+<!-- more -->
+
+## Pourquoi les interruptions
+
+Il y a deux moyens pour un processeur de connaitre l'état d'un matériel
+
+Le premier est le
+_polling_ : on interroge le matériel en permanence.
+Pour un clavier, ça passerait encore. Pour
+un disque dur ou un timer, c'est inpensable. On ne peut pas interroger
+tout le matériel en permanence.
+
+Le deuxième moyen, les interruptions, résolvent ce problème. Le matériel _signale_ au processeur
+qu'un événement s'est produit : une touche a été pressée, un timer a
+émis un tic, un disque a terminé un transfert. Le processeur interrompt ce
+qu'il fait, saute à une fonction de traitement (le _handler_), puis reprend
+son exécution là où il en était.
+
+Sur l'architecture x86, c'est le PIC qui fait
+l'interface entre le matériel et le processeur.
+
+## Le PIC
+
+Le PC utilise deux puces 8259 reliées en cascade : un contrôleur _master_
+et un contrôleur _slave_. Chacun gère 8 lignes d'interruption, appelées
+IRQ (_Interrupt Request_). Le master gère les IRQ 0 à 7, le slave de 8
+à 15. Le slave est connecté au master sur la ligne IRQ 2.
+
+Voici quelques IRQs standards :
+
+| IRQ  | Usage                   |
+|------|-------------------------|
+| 0    | Timer (PIT 8253/8254)   |
+| 1    | Clavier (PS/2)          |
+| 2    | Cascade vers le slave   |
+| 3    | Port série COM2         |
+| 4    | Port série COM1         |
+| 5    | Port parallèle LPT2     |
+| 6    | Contrôleur disquette    |
+| 7    | Port parallèle LPT1     |
+| 8    | Horloge temps réel (CMOS)|
+| 12   | Souris PS/2             |
+| 13   | Coprocesseur mathématique|
+| 14   | IDE primaire            |
+
+Quand une IRQ est activée, le PIC envoie un signal au processeur. Le
+processeur interrompt ce qu'il fait et saute à l'adresse correspondante.
+Chaque IRQ est mappée sur un _vecteur_, un numéro d'interruption (0–255) qui
+indexe une table en mémoire : l'_Interrupt Descriptor Table_ (IDT), qu'on mettra
+en place dans le prochain article.
+
+## Le problème des vecteurs par défaut
+
+Au démarrage, le PIC1 (master) utilise les vecteurs 0x08 à 0x0F pour
+IRQ 0–7, et le PIC2 (slave) les vecteurs 0x70 à 0x77 pour IRQ 8–15.
+
+C'est un problème car le processeur x86 utilise les 32 premiers vecteurs
+(0x00 à 0x1F) pour ses propres exceptions : division par zéro (0x00),
+faute de page (0x0E), etc. Les vecteurs du PIC se superposent avec ces
+exceptions. Si on envoie un signal d'interruption alors que le processeur
+gère une exception, on obtient un comportement imprévisible.
+
+La solution est de _reprogrammer_ le PIC pour décaler les vecteurs vers des
+emplacements sûrs, au-delà de 0x1F. La convention courante est :
+
+- PIC1 : vecteurs 0x20 à 0x27 (IRQ 0–7)
+- PIC2 : vecteurs 0x28 à 0x2F (IRQ 8–15)
+
+## Reprogrammation
+
+Le PIC se programme par l'intermédiaire de ses ports. Le master utilise les
+ports 0x20 (commande) et 0x21 (données), le slave les ports 0xA0 (commande)
+et 0xA1 (données).
+
+fichier src/includes/ports.h
+{% highlight c %}
+#define PIC1_COMMAND         0x20
+#define PIC1_DATA            0x21
+#define PIC2_COMMAND         0xa0
+#define PIC2_DATA            0xa1
+{% endhighlight %}
+
+La reprogrammation se fait en envoyant une série de ICW (_Initialization
+Command Words_) dans un ordre précis.
+
+fichier src/system/idt.c
+{% highlight c %}
+#include "idt.h"
+
+void idt_init(void)
+{
+  // Initialisation de la reprogrammation des deux PIC
+  port_write_8(PIC1_COMMAND, 0x11);
+  port_write_8(PIC2_COMMAND, 0x11);
+  // Nouveaux vecteurs
+  port_write_8(PIC1_DATA, 0x20);
+  port_write_8(PIC2_DATA, 0x28);
+  // Relier le second PIC au premier en cascade
+  port_write_8(PIC1_DATA, 0x04);
+  port_write_8(PIC2_DATA, 0x02);
+  // Mode x86
+  port_write_8(PIC1_DATA, 1);
+  port_write_8(PIC2_DATA, 1);
+  // Masquer les interruptions
+  port_write_8(PIC1_DATA, 0xff);
+  port_write_8(PIC2_DATA, 0xff);
+}
+{% endhighlight %}
+
+Détaillons un peu :
+
+**ICW1** : L'octet 0x11 dit au PIC «on recommence l'initialisation, prépare toi à recevoir 3 autres ICW.»
+
+**ICW2** : Le vecteur de base. Le PIC1 reçoit 0x20 (IRQ 0), le PIC2 reçoit 0x28 (IRQ 7).
+
+**ICW3** : La cascade. Le master reçoit 0x04 : c'est le masque de bits
+indiquant sur quelle ligne IRQ le slave est connecté (bit 2, soit IRQ 2).
+Le slave reçoit 0x02 : son identité de cascade, le numéro de la ligne sur
+laquelle il est rattaché au master.
+
+**ICW4** : La valeur 1 dit au PIC «on est en mode x86». (Le PIC peut
+aussi fonctionner en mode 8086, mais on n'en a pas besoin)
+
+Finalement, on écrit 0xff dans les deux registres de données. C'est
+le masque d'interruptions : tous les bits à 1 signifient que toutes les
+IRQs sont _masquées_ (désactivées). On ne reçoit aucune interruption pour
+l'instant. C'est fait exprès : on a reprogrammé le PIC mais on n'a ni IDT ni
+_handler_ pour gérer les interruptions. On démasquera les IRQs une à une le moment venu.
+
+Le kernel peut maintenant initialiser le PIC au démarrage.
+
+fichier src/system/kernel.c
+{% highlight c %}
+#include "kernel.h"
+
+void kernel(void)
+{
+  idt_init();
+
+  cls();
+  puts("BLONK! 0.0.16");
+  puts("Type help if you are lost.");
+  print("> ");
+  for(;;);
+}
+{% endhighlight %}
+
+## Test
+
+    make clean && make run
+
+BLONK! boote comme d'habitude. On pourrait croire que rien n'a changé. Mais au
+contraire, le PIC est reprogrammé et toutes les interruptions sont masquées. Rien ne
+change visuellement, mais on a bien préparé le terrain pour la suite.
+
+## Conclusion
+
+La reprogrammation du PIC est un passage obligé. Sans ça, les vecteurs
+d'IRQ iraient au clash avec les exceptions CPU.
+
+
+## Glossaire
+
+**PIC** — Programmable Interrupt Controller
+
+_Circuit intégré Intel 8259. Il fait le lien entre les lignes d'interruption
+du matériel et l'entrée INTR du processeur. Deux puces en cascade fournissent
+16 IRQs._
+
+**IRQ** — Interrupt Request
+
+_Signal émis par un périphérique pour demander l'attention du processeur.
+Chaque IRQ est associée à un numéro (0 à 15) et mappée sur un vecteur d'interruption._
+
+**ICW** — Initialization Command Word
+
+_Octets envoyés au PIC pour le reprogrammer. Quatre ICW sont nécessaires
+(ICW1 à ICW4), dans un ordre précis._
+
+**IDT** — Interrupt Descriptor Table
+
+_Table en mémoire contenant les adresses des gestionnaires d'interruption.
+Le processeur la consulte quand une interruption ou une exception est
+déclenchée._
+
+## Références
+
+- [Code complet de BLONK! v0.0.16](https://github.com/lkdjiin/blonk/tree/v0.0.16)
+- [8259 PIC](https://wiki.osdev.org/8259_PIC)
+- [Intel 8259A Datasheet](https://www.pdfs.ca/datasheets/intel/8259a-datasheet.pdf)
+
+
+{% include serie_blonk.md %}
