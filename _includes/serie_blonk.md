@@ -21,3 +21,4 @@ _Cet article fait partie d'une série :_
 - 014 [Le curseur](/blog/2026/12/05/le-curseur/)
 - 015 [Compilation croisée](/blog/2026/12/07/compilation-croisee/)
 - 016 [Le PIC 8259](/blog/2026/12/09/le-pic-8259/)
+- 017 [L'IDT — Interrupt Descriptor Table](/blog/2026/12/12/l-idt-interrupt-descriptor-table/)
