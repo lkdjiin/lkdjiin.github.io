@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="stylesheet" href="/assets/main.css">
+  <link rel="stylesheet" href="/assets/perldoc.css">
+  <link rel="stylesheet" href="/assets/tags.css"><link type="application/atom+xml" rel="alternate" href="http://lkdjiin.github.io/atom.xml" title="Xavier Nayrac" /></head>
+<body><header class="site-header" role="banner">
+
+  <div class="wrapper"><a class="site-title" rel="author" href="/">Xavier Nayrac</a><nav class="site-nav">
+        <input type="checkbox" id="nav-trigger" class="nav-trigger" />
+        <label for="nav-trigger">
+          <span class="menu-icon">
+            <svg viewBox="0 0 18 15" width="18px" height="15px">
+              <path d="M18,1.484c0,0.82-0.665,1.484-1.484,1.484H1.484C0.665,2.969,0,2.304,0,1.484l0,0C0,0.665,0.665,0,1.484,0 h15.032C17.335,0,18,0.665,18,1.484L18,1.484z M18,7.516C18,8.335,17.335,9,16.516,9H1.484C0.665,9,0,8.335,0,7.516l0,0 c0-0.82,0.665-1.484,1.484-1.484h15.032C17.335,6.031,18,6.696,18,7.516L18,7.516z M18,13.516C18,14.335,17.335,15,16.516,15H1.484 C0.665,15,0,14.335,0,13.516l0,0c0-0.82,0.665-1.483,1.484-1.483h15.032C17.335,12.031,18,12.695,18,13.516L18,13.516z"/>
+            </svg>
+          </span>
+        </label>
+
+        <div class="trigger"><a class="page-link" href="/blog/tags/">Tags</a><a class="page-link" href="/about/">À propos</a></div>
+      </nav></div>
+</header>
+<main class="page-content" aria-label="Content">
+      <div class="wrapper">
+        <article class="post h-entry" itemscope itemtype="http://schema.org/BlogPosting">
+
+  <header class="post-header">
+    <h1 class="post-title p-name" itemprop="name headline">Le pilote clavier (première partie)</h1>
+    <p class="post-meta">
+      <time class="dt-published" datetime="2026-12-14T08:00:00+01:00" itemprop="datePublished">
+        14 décembre 2026
+      </time>• <span class="post-tags"><a href="/blog/tags/blonk%21/">blonk!</a></span></p>
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    <p>Le PIC est remappé, l’IDT est chargée, les interruptions sont activées. Il est
+temps de connecter le premier périphérique : le clavier.</p>
+
+<!-- more -->
+
+<h2 id="lirq-du-clavier">L’IRQ du clavier</h2>
+
+<p>Le clavier est connecté à l’IRQ1. Le PIC remappe cette IRQ au
+vecteur 0x21. Quand une touche est pressée, le contrôleur clavier
+envoie un signal sur la ligne IRQ1, le PIC transmet l’interruption au processeur,
+et celui-ci cherche l’entrée 0x21 dans l’IDT.</p>
+
+<p>Mais il y a un problème : on ne peut pas écrire le gestionnaire du clavier
+directement en C. Quand le processeur reçoit une interruption, il pousse sur
+la pile les registres EFLAGS, CS et EIP, puis saute à l’adresse du gestionnaire. Il faut
+un petit bout d’assembleur pour faire la transition vers le C, et surtout pour
+exécuter <code class="language-plaintext highlighter-rouge">iretd</code> à la fin afin de restaurer ces registres.</p>
+
+<h2 id="les-gestionnaires-en-assembleur">Les gestionnaires en assembleur</h2>
+
+<p>fichier src/system/kernal.nasm</p>
+
+<figure class="highlight"><pre><code class="language-nasm" data-lang="nasm"><span class="nf">bits</span> <span class="mi">32</span>
+
+<span class="nf">global</span> <span class="nv">load_idt</span>
+<span class="nf">global</span> <span class="nv">keyboard_handler</span>
+<span class="nf">global</span> <span class="nb">sp</span><span class="nv">urious_handler</span>
+<span class="nf">extern</span> <span class="nv">keyboard_handler_main</span>
+
+<span class="c1">; ----------------------------------------------------------------------</span>
+<span class="nl">keyboard_handler:</span>
+  <span class="c1">; FIXME Il faudra sauvegarder les registres avant l'appel, et les</span>
+  <span class="c1">; restaurer après. On peut faire sans pour cette étape.</span>
+  <span class="nf">call</span> <span class="nv">keyboard_handler_main</span>
+  <span class="nf">iretd</span>
+
+<span class="c1">; ----------------------------------------------------------------------</span>
+<span class="c1">; Il est important de ne rien faire, même pas un _acknowledgement_.</span>
+<span class="c1">; Voir https://wiki.osdev.org/8259_PIC#Spurious_IRQs</span>
+<span class="nl">spurious_handler:</span>
+  <span class="nf">iretd</span></code></pre></figure>
+
+<p>Le <code class="language-plaintext highlighter-rouge">keyboard_handler</code> est le point d’entrée en assembleur. Il appelle le
+gestionnaire C (<code class="language-plaintext highlighter-rouge">keyboard_handler_main</code>) puis exécute <code class="language-plaintext highlighter-rouge">iretd</code> pour retourner au
+programme interrompu.</p>
+
+<p>Le <code class="language-plaintext highlighter-rouge">spurious_handler</code> gère les interruptions simulées : des faux positifs
+du PIC qui ne correspondent à aucun vrai événement. La
+bonne attitude est de ne rien faire, pas même d’envoyer un EOI. Un simple
+<code class="language-plaintext highlighter-rouge">iretd</code> suffit.</p>
+
+<h2 id="lire-le-scancode">Lire le scancode</h2>
+
+<p>Quand on appuie sur une touche, le contrôleur clavier place un <em>scancode</em> dans
+le port 0x60. Le scancode est un numéro qui identifie la touche (et si c’est
+un appui ou un relâchement). Pour l’instant on se contente de lire ce scancode
+(pour satisfaire le clavier)
+et d’afficher un <code class="language-plaintext highlighter-rouge">*</code>. La traduction en caractères sera pour plus tard.</p>
+
+<p>Il faut d’abord ajouter <code class="language-plaintext highlighter-rouge">port_read_8</code>, la contrepartie de <code class="language-plaintext highlighter-rouge">port_write_8</code>.</p>
+
+<p>fichier src/includes/ports.h</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">uint8_t</span> <span class="nf">port_read_8</span><span class="p">(</span><span class="kt">uint16_t</span><span class="p">);</span>
+<span class="kt">void</span> <span class="nf">port_write_8</span><span class="p">(</span><span class="kt">uint16_t</span><span class="p">,</span> <span class="kt">uint8_t</span><span class="p">);</span></code></pre></figure>
+
+<p>fichier src/drivers/ports.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">uint8_t</span> <span class="nf">port_read_8</span><span class="p">(</span><span class="kt">uint16_t</span> <span class="n">port</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="kt">uint8_t</span> <span class="n">result</span><span class="p">;</span>
+  <span class="n">asm</span> <span class="k">volatile</span> <span class="p">(</span><span class="s">"in %%dx, %%al"</span> <span class="o">:</span> <span class="s">"=a"</span> <span class="p">(</span><span class="n">result</span><span class="p">)</span> <span class="o">:</span> <span class="s">"d"</span> <span class="p">(</span><span class="n">port</span><span class="p">));</span>
+  <span class="k">return</span> <span class="n">result</span><span class="p">;</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>L’instruction <code class="language-plaintext highlighter-rouge">in</code> lit un octet depuis le port dont l’adresse est dans <code class="language-plaintext highlighter-rouge">dx</code>.
+Le <code class="language-plaintext highlighter-rouge">volatile</code> empêche le compilateur de supprimer ou modifier l’appel à sa guise.</p>
+
+<h2 id="le-pilote-clavier">Le pilote clavier</h2>
+
+<p>fichier src/includes/keyboard.h</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="cp">#ifndef BLONK_KEYBOARD_H
+#define BLONK_KEYBOARD_H
+</span>
+<span class="cp">#include</span> <span class="cpf">"ports.h"</span><span class="cp">
+#include</span> <span class="cpf">"console.h"</span><span class="cp">
+</span>
+<span class="cp">#define KEYBOARD_DATA_PORT   0x60
+</span>
+<span class="kt">void</span> <span class="nf">keyboard_init</span><span class="p">(</span><span class="kt">void</span><span class="p">);</span>
+
+<span class="cp">#endif //!BLONK_KEYBOARD_H</span></code></pre></figure>
+
+<p>fichier src/drivers/keyboard.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="cp">#include</span> <span class="cpf">"keyboard.h"</span><span class="cp">
+</span>
+<span class="kt">void</span> <span class="nf">keyboard_init</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="c1">// Activer l'IRQ1</span>
+  <span class="n">port_write_8</span><span class="p">(</span><span class="n">PIC1_DATA</span><span class="p">,</span> <span class="mi">0</span><span class="n">b11111101</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="kt">void</span> <span class="nf">keyboard_handler_main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="p">[[</span><span class="n">maybe_unused</span><span class="p">]]</span> <span class="kt">uint8_t</span> <span class="n">scan_code</span> <span class="o">=</span> <span class="n">port_read_8</span><span class="p">(</span><span class="n">KEYBOARD_DATA_PORT</span><span class="p">);</span>
+
+  <span class="n">print</span><span class="p">(</span><span class="s">"*"</span><span class="p">);</span>
+
+  <span class="c1">// Fin de l'interruption</span>
+  <span class="n">port_write_8</span><span class="p">(</span><span class="n">PIC1_COMMAND</span><span class="p">,</span> <span class="mh">0x20</span><span class="p">);</span>
+<span class="p">}</span></code></pre></figure>
+
+<p><code class="language-plaintext highlighter-rouge">keyboard_init</code> active l’IRQ1 sur le PIC1. Le masque précédent était
+<code class="language-plaintext highlighter-rouge">0xff</code> (tout désactivé). En écrivant <code class="language-plaintext highlighter-rouge">0b11111101</code>, on n’active que IRQ1 (bit #1
+à 0) et on laisse tout le reste désactivé.</p>
+
+<p><code class="language-plaintext highlighter-rouge">keyboard_handler_main</code> fait trois choses :</p>
+<ol>
+  <li>Il lit le scancode depuis le port 0x60 : <code class="language-plaintext highlighter-rouge">port_read_8(KEYBOARD_DATA_PORT)</code>.</li>
+  <li>Il affiche <code class="language-plaintext highlighter-rouge">*</code> à l’écran.</li>
+  <li>Il envoie un <em>End of Interrupt</em> (EOI) au PIC maître : le mot <code class="language-plaintext highlighter-rouge">0x20</code> sur le port
+<code class="language-plaintext highlighter-rouge">PIC1_COMMAND</code>. C’est obligatoire, sans EOI le PIC ne transmet plus
+aucune interruption.</li>
+</ol>
+
+<h2 id="on-connecte-le-tout">On connecte le tout</h2>
+
+<p>Il faut enregistrer le gestionnaire du clavier dans l’IDT et ajouter les gestionnaires
+des interruptions simulées. On complète la fonction <code class="language-plaintext highlighter-rouge">idt_init</code> de l’étape précédente :</p>
+
+<p>fichier src/system/idt.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="kt">void</span> <span class="nf">idt_init</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="n">idt_set_entry</span><span class="p">(</span><span class="mh">0x21</span><span class="p">,</span> <span class="p">(</span><span class="kt">uint32_t</span><span class="p">)</span><span class="n">keyboard_handler</span><span class="p">);</span>
+  <span class="n">idt_set_entry</span><span class="p">(</span><span class="mh">0x27</span><span class="p">,</span> <span class="p">(</span><span class="kt">uint32_t</span><span class="p">)</span><span class="n">spurious_handler</span><span class="p">);</span>
+  <span class="n">idt_set_entry</span><span class="p">(</span><span class="mh">0x2f</span><span class="p">,</span> <span class="p">(</span><span class="kt">uint32_t</span><span class="p">)</span><span class="n">spurious_handler</span><span class="p">);</span>
+  <span class="c1">// ...</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>On enregistre trois entrées :</p>
+<ul>
+  <li><strong>0x21</strong> — le gestionnaire du clavier (IRQ 1 + offset 0x20 du PIC maître)</li>
+  <li><strong>0x27</strong> — IRQ 7 spurious (PIC1)</li>
+  <li><strong>0x2f</strong> — IRQ 15 spurious (PIC2)</li>
+</ul>
+
+<h3 id="les-fausses-interruptions">Les fausses interruptions</h3>
+
+<p>Nommées <em>spurious IRQ</em> en anglais : c’est un principe de conception de l’architecture x86.</p>
+
+<ol>
+  <li>Le PIC dit au CPU qu’il y a une IRQ.</li>
+  <li>Le CPU répond ok</li>
+  <li>Le CPU attend que le PIC envoie le numéro de l’IRQ</li>
+  <li>Le CPU peut alors rediriger l’exécution du code au traitement de l’IRQ</li>
+</ol>
+
+<p>Mais si l’IRQ disparait (quelque soit la raison) entre les étapes 2 et 3, le CPU attendra indéfiniment.
+Pour répondre à ce problème le PIC envoie une fausse interruption.</p>
+
+<h3 id="le-kernel">Le kernel</h3>
+
+<p>fichier src/system/kernel.c</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="cp">#include</span> <span class="cpf">"kernel.h"</span><span class="cp">
+</span>
+<span class="kt">void</span> <span class="nf">kernel</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+  <span class="n">idt_init</span><span class="p">();</span>
+  <span class="n">keyboard_init</span><span class="p">();</span>
+  <span class="n">cls</span><span class="p">();</span>
+  <span class="n">puts</span><span class="p">(</span><span class="s">"BLONK! 0.0.18"</span><span class="p">);</span>
+  <span class="c1">// ...</span>
+<span class="p">}</span></code></pre></figure>
+
+<p>fichier src/includes/kernel.h</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="cp">#include</span> <span class="cpf">"console.h"</span><span class="cp">
+#include</span> <span class="cpf">"idt.h"</span><span class="cp">
+#include</span> <span class="cpf">"keyboard.h"</span></code></pre></figure>
+
+<h3 id="le-makefile">le Makefile</h3>
+
+<p>fichier Makefile</p>
+
+<figure class="highlight"><pre><code class="language-make" data-lang="make"><span class="nl">$(PATHB)keyboard.o </span><span class="o">:</span> <span class="nf">$(SRCD)keyboard.c $(SRCI)keyboard.h | $(PATHB)</span>
+	<span class="p">$(</span>CC<span class="p">)</span> <span class="p">$(</span>CFLAGS<span class="p">)</span> <span class="nt">-c</span> <span class="nv">$&lt;</span> <span class="nt">-o</span> <span class="p">$(</span>PATHB<span class="p">)</span>keyboard.o
+
+<span class="nl">$(PATHB)kernel.elf </span><span class="o">:</span> <span class="nf">$(PATHB)kernel.o $(PATHB)console.o $(PATHB)ports.o $(PATHB)idt.o $(PATHB)kernal.o $(PATHB)keyboard.o</span>
+	<span class="p">$(</span>LINK<span class="p">)</span> <span class="nt">-T</span> src/link.ld <span class="nt">-o</span> <span class="nv">$@</span> <span class="p">$(</span>PATHB<span class="p">)</span>kernel.o <span class="p">$(</span>PATHB<span class="p">)</span>console.o <span class="p">$(</span>PATHB<span class="p">)</span>ports.o <span class="p">$(</span>PATHB<span class="p">)</span>idt.o <span class="p">$(</span>PATHB<span class="p">)</span>kernal.o <span class="p">$(</span>PATHB<span class="p">)</span>keyboard.o</code></pre></figure>
+
+<h2 id="note-sur-la-taille-du-kernel">Note sur la taille du kernel</h2>
+
+<p>La taille du code du kernel étant passée au-dessus de 1 Ko, j’ai du modifier
+le nombre de secteurs chargés pour chaque segment dans le loader :</p>
+
+<p>fichier src/boot/loader.nasm</p>
+
+<figure class="highlight"><pre><code class="language-nasm" data-lang="nasm"><span class="nl">read_sector:</span>
+  <span class="nf">...</span>
+  <span class="nf">mov</span> <span class="nb">al</span><span class="p">,</span> <span class="mi">3</span>    <span class="c1">; 3 secteurs FIXME hack provisoire</span>
+  <span class="nf">...</span></code></pre></figure>
+
+<p>Il devient de plus en plus urgent de mettre en place une solution définitive à ce
+problème.</p>
+
+<h2 id="vérification">Vérification</h2>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>make clean &amp;&amp; make run
+</code></pre></div></div>
+
+<p>On tape sur le clavier. Plusieurs <code class="language-plaintext highlighter-rouge">*</code> apparaîssent à chaque appui de touche. Le kernel
+réagit au matériel \o/</p>
+
+<h3 id="pourquoi-plusieurs--par-touche">Pourquoi plusieurs * par touche</h3>
+
+<p>L’appui d’une touche provoque l’envoi d’un <em>make code</em>, et le relâchement de cette
+touche envoie un <em>break code</em>. De plus, certaines touches ont des codes composés.</p>
+
+<h2 id="conclusion">Conclusion</h2>
+
+<p>On a franchi un cap : BLONK! gère désormais les interruptions matérielles. Le
+PIC transmet les signaux, l’IDT les dispatche, et le pilote clavier les traite.
+Pour l’instant le gestionnaire affiche juste <code class="language-plaintext highlighter-rouge">*</code>, quelle que soit la touche.
+L’étape suivante sera de traduire le scancode en caractère ASCII.</p>
+
+<h2 id="glossaire">Glossaire</h2>
+
+<p><strong>IRQ</strong> — Interrupt Request</p>
+
+<p><em>Signal envoyé par un périphérique au PIC pour demander l’attention du
+processeur.</em></p>
+
+<p><strong>Scancode</strong> — Code de touche</p>
+
+<p><em>Numéro envoyé par le contrôleur clavier quand une touche est pressée ou
+relâchée. Chaque touche a un scancode unique.</em></p>
+
+<p><strong>EOI</strong> — End of Interrupt</p>
+
+<p><em>Mot envoyé au PIC pour lui signaler qu’on a fini de traiter l’interruption.
+Sans EOI le PIC ne transmet plus aucune interruption.</em></p>
+
+<h2 id="références">Références</h2>
+
+<ul>
+  <li><a href="https://github.com/lkdjiin/blonk/tree/v0.0.18">Code complet de BLONK! v0.0.18</a></li>
+  <li><a href="https://wiki.osdev.org/Keyboard_Input">Keyboard Input</a></li>
+  <li><a href="https://wiki.osdev.org/IRQ">IRQ</a></li>
+  <li><a href="https://dev.to/frosnerd/writing-my-own-keyboard-driver-16kh">Writing My Own Keyboard Driver</a></li>
+  <li><a href="https://wiki.osdev.org/8259_PIC#Spurious_IRQs">Spurious IRQ</a></li>
+</ul>
+
+<p><br /></p>
+<div style="text-align: center">/ / / / / / / / / /</div>
+<p><br /></p>
+
+<p><em>Cet article fait partie d’une série :</em></p>
+
+<ul>
+  <li>000 <a href="/blog/2026/08/24/blonk/">BLONK! un système d’exploitation éducatif</a></li>
+  <li>001 <a href="/blog/2026/08/27/secteur-de-boot-hello-world/">Secteur de boot : Hello, world!</a></li>
+  <li>002 <a href="/blog/2026/08/28/cle-usb-emulation-disquette-ou-disque-dur/">Clé USB, émulation disquette ou disque dur</a></li>
+  <li>003 <a href="/blog/2026/10/01/charger-un-secteur/">Charger un secteur</a></li>
+  <li>004 <a href="/blog/2026/10/02/inspecter-la-memoire-avec-qemu/">Inspecter la mémoire avec Qemu</a></li>
+  <li>005 <a href="/blog/2026/10/03/ecrire-dans-la-memoire-video-vga/">Écrire dans la mémoire vidéo VGA</a></li>
+  <li>006 <a href="/blog/2026/10/06/global-descriptor-table/">Global Descriptor Table</a></li>
+  <li>007 <a href="/blog/2026/10/08/le-mode-protege/">Le mode protégé</a></li>
+  <li>008 <a href="/blog/2026/11/27/l-utilitaire-make/">L’utilitaire make</a></li>
+  <li>009 <a href="/blog/2026/11/30/le-kernel-en-c/">Le kernel en C</a></li>
+  <li>010 <a href="/blog/2026/12/01/un-apercu-du-format-elf/">Un aperçu du format ELF</a></li>
+  <li>011 <a href="/blog/2026/12/02/le-code-de-chargement-du-fichier-elf/">Le code de chargement du fichier ELF</a></li>
+  <li>012 <a href="/blog/2026/12/03/une-fonction-c/">Une fonction C</a></li>
+  <li>013 <a href="/blog/2026/12/04/print-une-fonction-d-affichage/">Print : une fonction d’affichage</a></li>
+  <li>014 <a href="/blog/2026/12/05/le-curseur/">Le curseur</a></li>
+  <li>015 <a href="/blog/2026/12/07/compilation-croisee/">Compilation croisée</a></li>
+  <li>016 <a href="/blog/2026/12/09/le-pic-8259/">Le PIC 8259</a></li>
+  <li>017 <a href="/blog/2026/12/12/l-idt-interrupt-descriptor-table/">L’IDT — Interrupt Descriptor Table</a></li>
+  <li>018 <a href="/blog/2026/12/14/le-pilote-clavier-premiere-partie/">Le pilote clavier (première partie)</a></li>
+</ul>
+
+
+  </div>
+
+  <br/>
+  <br/>
+  <div style="text-align: center">/ / / / / / / / / /</div>
+  <br/>
+  <br/>
+
+  <div style="text-align: center">
+    
+      <a href="/blog/2026/12/12/l-idt-interrupt-descriptor-table/" title="Article précédent: L'IDT : Interrupt Descriptor Table">&laquo; L'IDT : Interrupt Descriptor Table</a> ---//---
+    
+    
+  </div>
+
+  <br/>
+  <br/><h2>Commentaires</h2>
+
+<p>
+<em>Pas encore trouvé de solution simple et non-invasive pour avoir des
+commentaires sur le blog. En attendant vous pouvez laisser votre commentaire
+et/ou engager une discussion sur </em>
+<a href="https://ruby.social/@lkdjiin">mastodon@lkdjiin</a>
+</p>
+<a class="u-url" href="/blog/2026/12/14/le-pilote-clavier-premiere-partie/" hidden></a>
+</article>
+
+      </div>
+    </main><footer class="site-footer h-card">
+  <data class="u-url" href="/"></data>
+
+  <div class="wrapper">
+
+    <div>
+    <p class="rss-subscribe">s'abonner <a href="/atom.xml">via RSS</a></p>
+    </div>
+
+    <h2 class="footer-heading">Xavier Nayrac</h2>
+
+    <div class="footer-col-wrapper">
+      <div class="footer-col footer-col-1">
+        <ul class="contact-list">
+          <li class="p-name">
+            Copyright 2013 - 2026
+            </li><li><a class="u-email" href="mailto:"></a></li></ul>
+      </div>
+
+      <div class="footer-col footer-col-2"><ul class="social-media-list">
+
+  <li style="margin-bottom:10px;">
+    <a href="https://github.com/lkdjiin">
+      <img src="/images/github.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="https://ruby.social/@lkdjiin">
+      <img src="/images/mastodon.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="/atom.xml">
+      <img src="/images/atom.png" />
+      <span class="username">RSS</span>
+    </a>
+  </li>
+</ul>
+</div>
+
+      <div class="footer-col footer-col-3">
+        <p>Dev accro au TDD, brasseur d&#39;appartement, musicien, maker, ex créateur d&#39;effets pour guitare, heureux utilisateur de Vim.</p>
+      </div>
+    </div>
+
+  </div>
+
+</footer>
+</body>
+
+</html>
