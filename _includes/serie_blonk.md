@@ -22,3 +22,4 @@ _Cet article fait partie d'une série :_
 - 015 [Compilation croisée](/blog/2026/12/07/compilation-croisee/)
 - 016 [Le PIC 8259](/blog/2026/12/09/le-pic-8259/)
 - 017 [L'IDT — Interrupt Descriptor Table](/blog/2026/12/12/l-idt-interrupt-descriptor-table/)
+- 018 [Le pilote clavier (première partie)](/blog/2026/12/14/le-pilote-clavier-premiere-partie/)
