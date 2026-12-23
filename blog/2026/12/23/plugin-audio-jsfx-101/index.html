@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="stylesheet" href="/assets/main.css">
+  <link rel="stylesheet" href="/assets/perldoc.css">
+  <link rel="stylesheet" href="/assets/tags.css"><link type="application/atom+xml" rel="alternate" href="http://lkdjiin.github.io/atom.xml" title="Xavier Nayrac" /></head>
+<body><header class="site-header" role="banner">
+
+  <div class="wrapper"><a class="site-title" rel="author" href="/">Xavier Nayrac</a><nav class="site-nav">
+        <input type="checkbox" id="nav-trigger" class="nav-trigger" />
+        <label for="nav-trigger">
+          <span class="menu-icon">
+            <svg viewBox="0 0 18 15" width="18px" height="15px">
+              <path d="M18,1.484c0,0.82-0.665,1.484-1.484,1.484H1.484C0.665,2.969,0,2.304,0,1.484l0,0C0,0.665,0.665,0,1.484,0 h15.032C17.335,0,18,0.665,18,1.484L18,1.484z M18,7.516C18,8.335,17.335,9,16.516,9H1.484C0.665,9,0,8.335,0,7.516l0,0 c0-0.82,0.665-1.484,1.484-1.484h15.032C17.335,6.031,18,6.696,18,7.516L18,7.516z M18,13.516C18,14.335,17.335,15,16.516,15H1.484 C0.665,15,0,14.335,0,13.516l0,0c0-0.82,0.665-1.483,1.484-1.483h15.032C17.335,12.031,18,12.695,18,13.516L18,13.516z"/>
+            </svg>
+          </span>
+        </label>
+
+        <div class="trigger"><a class="page-link" href="/blog/tags/">Tags</a><a class="page-link" href="/about/">À propos</a></div>
+      </nav></div>
+</header>
+<main class="page-content" aria-label="Content">
+      <div class="wrapper">
+        <article class="post h-entry" itemscope itemtype="http://schema.org/BlogPosting">
+
+  <header class="post-header">
+    <h1 class="post-title p-name" itemprop="name headline">Plugin audio JSFX 101</h1>
+    <p class="post-meta">
+      <time class="dt-published" datetime="2026-12-23T07:00:00+01:00" itemprop="datePublished">
+        23 décembre 2026
+      </time>• <span class="post-tags"><a href="/blog/tags/jsfx/">jsfx</a></span></p>
+  </header>
+
+  <div class="post-content e-content" itemprop="articleBody">
+    <p><img class="center" src="/images/plugin_guitar_tone.png" /></p>
+
+<p>Dans cette courte série d’articles on va développer un plugin audio JSFX pour
+REAPER. J’ai choisi quelque chose de simple : simuler des potards de volume et
+de tonalité, comme ceux que l’on trouve dans une guitare électrique.</p>
+
+<!-- more -->
+
+<h2 id="le-plugin-minimal">Le plugin minimal</h2>
+
+<p>Pour commencer, je vous propose d’étudier le plus petit plugin JSFX auquel je
+puisse penser, tout en ayant quand même un effet sur le son qu’on puisse
+entendre : un atténuateur fixe. Autrement dit : on va simplement abaisser le
+volume.</p>
+
+<h3 id="le-code">Le code</h3>
+
+<p>Un plugin JSFX est un fichier texte qui sera compilé automatiquement par
+REAPER.  Vous pouvez lui donner n’importe quelle extension, ou pas d’extension
+du tout. Je vais le nommer <code class="language-plaintext highlighter-rouge">guitar_tone.jsfx</code> :</p>
+
+<figure class="highlight"><pre><code class="language-c" data-lang="c"><span class="nl">desc:</span> <span class="n">Guitar</span> <span class="n">Tone</span>
+
+<span class="err">@</span><span class="n">sample</span>
+<span class="n">spl0</span> <span class="o">=</span> <span class="n">spl0</span> <span class="o">*</span> <span class="mi">0</span><span class="p">.</span><span class="mi">5</span><span class="p">;</span>
+<span class="n">spl1</span> <span class="o">=</span> <span class="n">spl1</span> <span class="o">*</span> <span class="mi">0</span><span class="p">.</span><span class="mi">5</span><span class="p">;</span></code></pre></figure>
+
+<p>Au début (<code class="language-plaintext highlighter-rouge">desc: Guitar Tone</code>) on trouve le nom du plugin tel qu’il sera affiché
+par REAPER. C’est important car c’est comme ça qu’on pourra trouver votre plugin
+dans la liste des plugins.</p>
+
+<p>Ensuite vient la section <code class="language-plaintext highlighter-rouge">@sample</code>. Dans cette section on mettra les traitements
+qu’on devra faire pour chaque échantillon. Ici un échantillon (ou <em>sample</em>) ne
+désigne pas un extrait sonore piqué dans une musique existante. C’est la valeur
+discrète à un moment précis d’un signal numérique. On aura une valeur par canal :
+un seul canal en mono, deux en stéréo, etc.</p>
+
+<p>REAPER fournit les variables normalisées <code class="language-plaintext highlighter-rouge">spl0</code> (gauche) et <code class="language-plaintext highlighter-rouge">spl1</code> (droit).</p>
+
+<ul>
+  <li>«normalisé» signifie entre 0 et 1</li>
+  <li>le signal est stéréo, même si la piste vous semble mono</li>
+</ul>
+
+<p>Ces variables sont en lecture <strong>et</strong> en écriture, comme
+illustré ici avec <code class="language-plaintext highlighter-rouge">spl0 = spl0 * 0.5;</code>. À chaque échantillon on prend la valeur
+fournie par REAPER, on la divise par deux, et on la réinjecte en sortie. Cela
+va avoir pour effet de diminuer le volume du signal.  L’oreille humaine ne
+perçoit pas le volume de manière linéaire, mais logarithmique (exponentielle).
+Diviser par deux comme ici fait chuter le volume d’environ -6dB (vous n’aurez
+pas la sensation que le volume a été divisé par deux, mais seulement qu’il est
+moins fort).</p>
+
+<h3 id="lancement-dans-reaper">Lancement dans REAPER</h3>
+
+<p><img class="center" src="/images/jsfx-101-01.png" /></p>
+
+<p>On place le fichier texte dans le dossier <code class="language-plaintext highlighter-rouge">~/.config/REAPER/Effects/</code> et il
+sera découvert automatiquement au prochain démarrage de REAPER. Je vous
+conseille de ne pas placer vos plugins directement à la racine de
+<code class="language-plaintext highlighter-rouge">~/.config/REAPER/Effects/</code>, mais dans un dossier spécial, comme par exemple
+<code class="language-plaintext highlighter-rouge">~/.config/REAPER/Effects/tests/</code>.</p>
+
+<p>Ensuite il n’y a plus qu’à le charger comme vous le feriez avec n’importe quel
+autre plugin.</p>
+
+  </div>
+
+  <br/>
+  <br/>
+  <div style="text-align: center">/ / / / / / / / / /</div>
+  <br/>
+  <br/>
+
+  <div style="text-align: center">
+    
+      <a href="/blog/2026/12/14/le-pilote-clavier-premiere-partie/" title="Article précédent: Le pilote clavier (première partie)">&laquo; Le pilote clavier (première partie)</a> ---//---
+    
+    
+  </div>
+
+  <br/>
+  <br/><h2>Commentaires</h2>
+
+<p>
+<em>Pas encore trouvé de solution simple et non-invasive pour avoir des
+commentaires sur le blog. En attendant vous pouvez laisser votre commentaire
+et/ou engager une discussion sur </em>
+<a href="https://ruby.social/@lkdjiin">mastodon@lkdjiin</a>
+</p>
+<a class="u-url" href="/blog/2026/12/23/plugin-audio-jsfx-101/" hidden></a>
+</article>
+
+      </div>
+    </main><footer class="site-footer h-card">
+  <data class="u-url" href="/"></data>
+
+  <div class="wrapper">
+
+    <div>
+    <p class="rss-subscribe">s'abonner <a href="/atom.xml">via RSS</a></p>
+    </div>
+
+    <h2 class="footer-heading">Xavier Nayrac</h2>
+
+    <div class="footer-col-wrapper">
+      <div class="footer-col footer-col-1">
+        <ul class="contact-list">
+          <li class="p-name">
+            Copyright 2013 - 2026
+            </li><li><a class="u-email" href="mailto:"></a></li></ul>
+      </div>
+
+      <div class="footer-col footer-col-2"><ul class="social-media-list">
+
+  <li style="margin-bottom:10px;">
+    <a href="https://github.com/lkdjiin">
+      <img src="/images/github.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="https://ruby.social/@lkdjiin">
+      <img src="/images/mastodon.png" />
+      <span class="username">lkdjiin</span>
+    </a>
+  </li>
+
+  <li style="margin-bottom:10px;">
+    <a href="/atom.xml">
+      <img src="/images/atom.png" />
+      <span class="username">RSS</span>
+    </a>
+  </li>
+</ul>
+</div>
+
+      <div class="footer-col footer-col-3">
+        <p>Dev accro au TDD, brasseur d&#39;appartement, musicien, maker, ex créateur d&#39;effets pour guitare, heureux utilisateur de Vim.</p>
+      </div>
+    </div>
+
+  </div>
+
+</footer>
+</body>
+
+</html>
