@@ -71,3 +71,6 @@ conseille de ne pas placer vos plugins directement à la racine de
 
 Ensuite il n'y a plus qu'à le charger comme vous le feriez avec n'importe quel
 autre plugin.
+
+
+{% include serie_jsfx.md %}
